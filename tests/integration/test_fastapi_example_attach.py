@@ -4,7 +4,6 @@ import asyncio
 import json
 import os
 import shutil
-import socket
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -18,12 +17,6 @@ pytestmark = pytest.mark.integration
 
 EXAMPLE = (Path(__file__).parents[2] / 'examples' / 'fastapi-debug').resolve()
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-
-def free_port():
-    with socket.socket() as reservation:
-        reservation.bind(('127.0.0.1', 0))
-        return reservation.getsockname()[1]
 
 
 def http(method, url, payload=None):
@@ -44,6 +37,13 @@ async def compose(env, *arguments):
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     output, _ = await process.communicate()
     return process.returncode, output.decode(errors='replace')
+
+
+async def published_port(env, port):
+    """The host port Docker chose for a container port published on port 0."""
+    code, output = await compose(env, 'port', 'api', str(port))
+    assert code == 0, output
+    return int(output.strip().rpartition(':')[2])
 
 
 async def healthy(base):
@@ -67,22 +67,25 @@ async def stopped(session):
 async def test_breakpoint_in_container_pauses_inspects_and_detaches():
     if shutil.which('docker') is None:
         pytest.skip('docker is not available')
-    api_port, dap_port = free_port(), free_port()
-    env = {'PROJECT': f'dp-demo-fastapi-test-{api_port}',
-           'FASTAPI_DEBUG_API_PORT': str(api_port), 'FASTAPI_DEBUG_DAP_PORT': str(dap_port)}
+    # Port 0: Docker picks free host ports as it publishes them. Picking a free port here
+    # first would leave a moment for another process to take it before Docker binds it.
+    env = {'PROJECT': f'dp-demo-fastapi-test-{os.getpid()}',
+           'FASTAPI_DEBUG_API_PORT': '0', 'FASTAPI_DEBUG_DAP_PORT': '0'}
     code, output = await compose(env, 'up', '--build', '-d')
     if code != 0 and 'Cannot connect' in output:
         pytest.skip(output)
-    base = f'http://127.0.0.1:{api_port}'
     source = EXAMPLE / 'app' / 'payments.py'
     line = next(number for number, text in enumerate(
         source.read_text(encoding='utf-8').splitlines(), 1) if 'fee_cents =' in text)
-    profile = CodeProject('FastAPI example', EXAMPLE, (),
-                          python_attach=RemoteAttach('127.0.0.1', dap_port, '/workspace'))
     payment = {'amount_cents': 1000, 'currency': 'EUR', 'card_token': 'tok_ok'}
     try:
         assert code == 0, output
+        api_port = await published_port(env, 8000)
+        dap_port = await published_port(env, 5678)
+        base = f'http://127.0.0.1:{api_port}'
         await healthy(base)
+        profile = CodeProject('FastAPI example', EXAMPLE, (),
+                              python_attach=RemoteAttach('127.0.0.1', dap_port, '/workspace'))
         session = PythonAttachSession(timeout=20)
         try:
             await session.start(profile, {source: [line]})
