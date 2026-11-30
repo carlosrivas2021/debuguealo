@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.0](https://github.com/carlosrivas2021/debuguealo/compare/v1.2.0...v1.3.0) (2026-11-30)
+
+
+### Features
+
+* **code:** F finds text and Shift+F finds a file, without Tab modes ([#116](https://github.com/carlosrivas2021/debuguealo/issues/116)) ([652b39e](https://github.com/carlosrivas2021/debuguealo/commit/652b39ea56c6cece628bd69ae3b872afed683e75))
+* **code:** the shell's border and host Bash's bar follow the folder after cd ([#119](https://github.com/carlosrivas2021/debuguealo/issues/119)) ([93d1d0d](https://github.com/carlosrivas2021/debuguealo/commit/93d1d0d420c2a2f7309cca012aea65cde4b6e319))
+
+
+### Bug Fixes
+
+* **code:** Code keeps handling keys while its shell starts, and quitting cancels the startup ([#118](https://github.com/carlosrivas2021/debuguealo/issues/118)) ([caf832e](https://github.com/carlosrivas2021/debuguealo/commit/caf832ef8a2109aabe3df37c8b07f78c67905e28))
+
 ## [1.2.0](https://github.com/carlosrivas2021/debuguealo/compare/v1.1.1...v1.2.0) (2026-11-26)
 
 
