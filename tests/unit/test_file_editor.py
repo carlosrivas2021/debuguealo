@@ -186,3 +186,23 @@ async def test_a_late_mount_while_the_panes_are_gone_does_not_raise(tmp_path):
         screen.post_message(TextArea.Changed(TextArea()))
         await pilot.pause()
         assert app.results == []
+
+
+async def test_editing_and_moving_focus_never_shift_the_text(tmp_path):
+    files, _config, _ = _aws_files(tmp_path)
+    app = EditorApp(files)
+    async with app.run_test(size=(120, 30)) as pilot:
+        await pilot.pause()
+        left, right = _areas(app)
+        label = _title(app, 0).index("AWS config")
+        regions = (left.content_region, right.content_region)
+        # The unsaved marker takes a slot that is always reserved.
+        left.insert("x")
+        await pilot.pause()
+        assert _title(app, 0).startswith("●")
+        assert _title(app, 0).index("AWS config") == label
+        # Focus recolors a border that is always drawn, so the text stays put.
+        await pilot.press("tab")
+        await pilot.pause()
+        assert right.has_focus
+        assert (left.content_region, right.content_region) == regions

@@ -42,7 +42,11 @@ class FileEditorScreen(Screen[bool]):
     FileEditorScreen .editor-title {
         height: 1; padding: 0 1; background: $panel; color: $text-secondary; text-style: bold;
     }
-    FileEditorScreen TextArea { height: 1fr; border: none; background: $background; }
+    /* The border is always drawn and only recolors on focus, so the text never shifts. */
+    FileEditorScreen TextArea {
+        height: 1fr; border: tall $border-blurred; background: $background;
+    }
+    FileEditorScreen TextArea:focus { border: tall $border; }
     FileEditorScreen #editor-status { height: 1; padding: 0 1; color: $text-muted; }
     """
 
@@ -87,7 +91,8 @@ class FileEditorScreen(Screen[bool]):
             return
         modified = set(self._modified())
         for index, (file, title) in enumerate(zip(self.files, titles, strict=True)):
-            state = "● " if index in modified else ""
+            # The marker's slot is always reserved, so the title never shifts.
+            state = "● " if index in modified else "  "
             note = "" if file.loaded.exists else " (new file)"
             title.update(f"{state}{file.label} · {file.loaded.path}{note}")
 
