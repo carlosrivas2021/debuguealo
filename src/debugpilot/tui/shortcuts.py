@@ -50,7 +50,7 @@ SECTIONS: dict[str, tuple[tuple[str, tuple[Shortcut, ...]], ...]] = {
             Shortcut("S", "Stop the container or project, after confirmation", ("s",)),
             Shortcut(
                 "Esc",
-                "Cancel a Compose preview, stop the selected project's run, or clear a kept filter",
+                "Cancel a Compose preview, stop the selected run, or clear a kept filter",
                 ("escape",),
             ),
         )),

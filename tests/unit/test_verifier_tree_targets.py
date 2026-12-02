@@ -144,7 +144,7 @@ async def test_recreate_same_project_profiles_keep_options_and_reject_stale_prof
             unchanged(originals)
             assert await pilot.click("#inline-compose-confirm")
             await until(
-                pilot, lambda: "demo" in app._compose_tasks and app._compose_tasks["demo"].done()
+                pilot, lambda: (task := app._compose_task("demo")) is not None and task.done()
             )
             assert len(service.runs) == previous + 1
             plan, confirmed = service.runs[-1]

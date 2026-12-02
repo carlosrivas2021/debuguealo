@@ -76,10 +76,17 @@ class _ComposeRun:
     selection: ContainerInfo | None
     selected_project: str | None
     revision: int
+    # False when it joins other runs of its project, whose transcript it must keep.
+    fresh_output: bool = True
 
     @property
     def project(self) -> str:
         return self.plan.project.project_name
+
+    @property
+    def scope(self) -> str | None:
+        """The one service this run recreates, or None for a whole-project run."""
+        return self.plan.service
 
 
 class SelectionScreen(Screen):
@@ -199,8 +206,9 @@ class DebugPilotApp(App):
         self._inline_service = None
         # Credential refresh / batch recreate: exclusive with every other operation.
         self._credential_task: asyncio.Task | None = None
-        # Latest Compose run task per project; runs of different projects overlap.
-        self._compose_tasks: dict[str, asyncio.Task] = {}
+        # Compose run tasks per project, keyed by service (None: the whole project).
+        # Runs of different projects, or of different services of one project, overlap.
+        self._compose_tasks: dict[str, dict[str | None, asyncio.Task]] = {}
         self._pending_retry_plan: ComposePlan | None = None
         self._pending_retry_fingerprint: str | None = None
         self._retry_decision: asyncio.Future | None = None
@@ -1222,10 +1230,11 @@ class DebugPilotApp(App):
             console.append(entry)
 
     def _begin_compose_output(self, run: _ComposeRun) -> None:
-        # A new run clears only its own project's transcript.
-        self._compose_outputs.reset(run.project)
-        if self._compose_output_matches_selection(run.project) and not self._closing:
-            self._restore_compose_output()
+        # A new run clears only its own project's transcript, unless it joins other runs.
+        if run.fresh_output:
+            self._compose_outputs.reset(run.project)
+            if self._compose_output_matches_selection(run.project) and not self._closing:
+                self._restore_compose_output()
         self._record_compose_output(
             run,
             f"Starting {run.plan.action}: {run.project} / {_plan_scope(run.plan)}. "
@@ -1387,7 +1396,7 @@ class DebugPilotApp(App):
         self._closing = True
         operations = [
             task
-            for task in (self._credential_task, *self._compose_tasks.values())
+            for task in (self._credential_task, *self._all_compose_tasks())
             if task is not None
         ]
         for task in operations:
@@ -1852,12 +1861,8 @@ class DebugPilotApp(App):
             return
         if self._refuse_busy_bar():
             return
-        if self._project_is_composing(profile.project_name):
-            # Only the busy project is blocked; other projects can run at the same time.
-            self.notify(
-                f"A Compose operation is already running for {profile.project_name}.",
-                severity="warning",
-            )
+        if self._refuse_compose_overlap(profile.project_name, self._selected_child_service()):
+            # Only the busy scope is blocked; other projects and services run meanwhile.
             return
         if self._project_is_stopping(profile.project_name):
             # Only the project being stopped is off-limits; other projects stay usable.
@@ -1911,11 +1916,7 @@ class DebugPilotApp(App):
         # Resolve the visibly focused cursor even if a focus event is still queued.
         if isinstance(self.focused, DataTable) and self.focused.id == "launch-profiles":
             self._select_focused_row(self.focused)
-        if self._project_is_composing(self.selected_project):
-            self.notify(
-                f"A Compose operation is already running for {self.selected_project}.",
-                severity="warning",
-            )
+        if self._refuse_compose_overlap(self.selected_project, self._selection_service()):
             return
         if self._project_is_stopping(self.selected_project):
             self.notify(
@@ -2162,12 +2163,9 @@ class DebugPilotApp(App):
                 )
                 return
         plan = self._inline_plan
-        if self._project_is_composing(plan.project.project_name):
+        if self._compose_overlaps(plan.project.project_name, plan.service):
             self._dismiss_inline_compose()
-            self.notify(
-                f"A Compose operation is already running for {plan.project.project_name}.",
-                severity="warning",
-            )
+            self._refuse_compose_overlap(plan.project.project_name, plan.service)
             return
         run = self._new_compose_run(
             plan, self._inline_service, self._pending_profile, self._pending_profile_key
@@ -2185,26 +2183,67 @@ class DebugPilotApp(App):
         profile: LaunchProfile | None,
         profile_key: str | None,
     ) -> _ComposeRun:
+        name = (profile.name if profile else None) or plan.project.project_name
         return _ComposeRun(
             plan=plan,
             service=service,
             profile=profile,
             profile_key=profile_key,
-            prefix=(profile.name if profile else None) or plan.project.project_name,
+            # A service run names its service, so parallel runs of one project read apart.
+            prefix=" · ".join(filter(None, (name, plan.service))),
             selection=self.selected_container,
             selected_project=self.selected_project,
             revision=self._selection_revision,
         )
 
     def _start_compose_run(self, run: _ComposeRun) -> None:
-        # Forget finished runs whose output was already evicted.
+        run.fresh_output = not self._project_is_composing(run.project)
+        # Forget finished runs; keep a project's latest run while its output is retained.
         retained = set(self._compose_outputs.projects())
-        self._compose_tasks = {
-            project: task
-            for project, task in self._compose_tasks.items()
-            if not task.done() or project in retained
-        }
-        self._compose_tasks[run.project] = asyncio.create_task(self._run_inline_compose(run))
+        kept: dict[str, dict[str | None, asyncio.Task]] = {}
+        for project, tasks in self._compose_tasks.items():
+            running = {scope: task for scope, task in tasks.items() if not task.done()}
+            if running:
+                kept[project] = running
+            elif project in retained and tasks:
+                kept[project] = dict([list(tasks.items())[-1]])
+        tasks = kept.setdefault(run.project, {})
+        tasks.pop(run.scope, None)
+        tasks[run.scope] = asyncio.create_task(self._run_inline_compose(run))
+        self._compose_tasks = kept
+
+    def _all_compose_tasks(self) -> list[asyncio.Task]:
+        return [task for tasks in self._compose_tasks.values() for task in tasks.values()]
+
+    def _compose_task(self, project: str) -> asyncio.Task | None:
+        """The most recently started Compose run of this project, if any."""
+        tasks = self._compose_tasks.get(project)
+        return list(tasks.values())[-1] if tasks else None
+
+    def _running_scopes(self, project: str | None) -> set[str | None]:
+        tasks = self._compose_tasks.get(project, {}) if project else {}
+        return {scope for scope, task in tasks.items() if not task.done()}
+
+    def _compose_overlaps(self, project: str | None, service: str | None) -> bool:
+        """A whole-project run overlaps every run of its project; services overlap themselves."""
+        running = self._running_scopes(project)
+        return bool(running) and (service is None or None in running or service in running)
+
+    def _refuse_compose_overlap(self, project: str | None, service: str | None) -> bool:
+        if not self._compose_overlaps(project, service):
+            return False
+        running = self._running_scopes(project)
+        scope = f"{project} / {service}" if service is not None and service in running else project
+        self.notify(f"A Compose operation is already running for {scope}.", severity="warning")
+        return True
+
+    def _selection_service(self) -> str | None:
+        """The Compose service a contextual r / Shift+R on the current row would scope to."""
+        child = self._selected_child_service()
+        if child is not None:
+            return child
+        container = self.selected_container
+        return (container.compose_service or None) if container is not None else None
 
     async def action_edit_aws_files(self) -> None:
         """Open the AWS config and credentials files side by side, from either area."""
@@ -2363,11 +2402,10 @@ class DebugPilotApp(App):
 
     def _project_is_composing(self, project: str | None) -> bool:
         """Whether this Compose project has a Recreate / Build+Recreate run in flight."""
-        task = self._compose_tasks.get(project) if project else None
-        return task is not None and not task.done()
+        return bool(self._running_scopes(project))
 
     def _compose_running(self) -> bool:
-        return any(not task.done() for task in self._compose_tasks.values())
+        return any(not task.done() for task in self._all_compose_tasks())
 
     def _credential_busy(self) -> bool:
         return self._credential_task is not None and not self._credential_task.done()
@@ -2725,8 +2763,22 @@ class DebugPilotApp(App):
             self.query_one("#inline-compose-cancel", Button).disabled = True
             self._retry_decision.set_result(False)
         elif not self._bar_has_pending() and self._project_is_composing(self.selected_project):
-            # Only the selected project's run stops; other projects keep running.
-            self._compose_tasks[self.selected_project].cancel()
+            # A service row stops its own run or a whole-project run, never a sibling
+            # service's run; a project row stops every run of the project.
+            running = self._running_scopes(self.selected_project)
+            service = self._selection_service()
+            if service is None:
+                scopes = running
+            else:
+                scopes = {service} if service in running else running & {None}
+            if not scopes:
+                self.notify(
+                    f"No Compose run for {service}. Select {self.selected_project} to stop "
+                    "the project's runs.",
+                    severity="information",
+                )
+            for scope in scopes:
+                self._compose_tasks[self.selected_project][scope].cancel()
         elif self._credential_busy():
             self._credential_task.cancel()
         else:
@@ -2743,7 +2795,7 @@ class DebugPilotApp(App):
     def _explain_compose_cancel(self) -> None:
         """Esc on another project never stops a run; say which project to select instead."""
         running = [
-            project for project, task in self._compose_tasks.items() if not task.done()
+            project for project in self._compose_tasks if self._project_is_composing(project)
         ]
         if not running:
             return

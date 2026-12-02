@@ -153,7 +153,7 @@ async def test_child_actions_retain_child_selection_and_log_target(tmp_path, mon
                 await pilot.click("#inline-compose-confirm")
                 await until(
                     pilot,
-                    lambda: "owned" in app._compose_tasks and app._compose_tasks["owned"].done(),
+                    lambda: (task := app._compose_task("owned")) is not None and task.done(),
                 )
         await pilot.pause(0.1)
         assert app._selection_key == child_key
