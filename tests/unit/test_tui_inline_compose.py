@@ -91,7 +91,7 @@ async def test_running_inline_operation_rejects_overlap_and_cancels_cleanly(tmp_
         assert not app.query_one("#inline-compose").display
         await pilot.press("escape")
         await until(pilot, service.closed.is_set)
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         assert not app.query_one("#inline-compose").display
 
 
@@ -131,7 +131,7 @@ async def test_enter_immediately_after_shortcut_confirms_once(
         assert plan.project.project_name == "orders"
         assert plan.service is None
         assert app.screen is screen
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         await pilot.press("enter")
         assert len(service.runs) == 1
 
@@ -180,7 +180,7 @@ async def test_inline_failure_shows_literal_output_and_missing_image_consent(tmp
         assert any("No such image: alpine:3.22" in entry.text for entry in entries)
         assert any("[red]literal[/red]" in entry.text for entry in entries)
         await pilot.click("#inline-compose-confirm")
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         assert len(service.runs) == 2
         assert service.runs[1][1:] == (True, True)
         assert any("retry failed" in entry.text for entry in output.entries())
@@ -226,7 +226,7 @@ async def test_missing_image_consent_cancel_never_retries(tmp_path, monkeypatch,
             await pilot.click("#inline-compose-cancel")
         else:
             await pilot.press("escape")
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         assert len(service.runs) == 1
         assert app.query_one("#launch-profiles").has_focus
 
@@ -258,7 +258,7 @@ async def test_generic_failure_shows_output_without_download_action(tmp_path, mo
         screen = app.screen
         select_key(app, "profile:Orders")
         await pilot.press("r", "enter")
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         output = app._compose_outputs.get("orders")
         assert app.screen is screen
         assert any(
@@ -305,7 +305,7 @@ async def test_changed_profile_cancels_pending_download_retry(tmp_path, monkeypa
         document["configurations"][0]["custom"] = "changed"
         app._launch_store.path.write_text(json.dumps(document))
         await pilot.click("#inline-compose-confirm")
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         assert len(service.runs) == 1
         assert app._inline_plan is None
         assert any(
@@ -340,7 +340,7 @@ async def test_empty_failure_output_has_actionable_fallback(tmp_path, monkeypatc
         await until(pilot, lambda: ready(app))
         select_key(app, "profile:Orders")
         await pilot.press("r", "enter")
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         entries = app._compose_outputs.get("orders").entries()
         assert any("Compose exited 9" in entry.text for entry in entries)
         assert not any("No output was retained" in entry.text for entry in entries)
@@ -382,7 +382,7 @@ async def test_retry_failure_is_shown_without_automatic_loop(tmp_path, monkeypat
             lambda: "Download" in str(app.query_one("#inline-compose-message").render()),
         )
         await pilot.click("#inline-compose-confirm")
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         assert len(service.runs) == 2
         entries = app._compose_outputs.get("orders").entries()
         assert any("retry failed" in entry.text for entry in entries)
