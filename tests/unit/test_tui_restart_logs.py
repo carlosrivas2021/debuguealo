@@ -98,7 +98,7 @@ async def test_success_reconnects_current_execution_and_discards_stale_view(
         await until(pilot, lambda: bool(viewer.buffer.entries()))
         await pilot.press(key, "enter")
         await until(
-            pilot, lambda: "orders" in app._compose_tasks and app._compose_tasks["orders"].done()
+            pilot, lambda: (task := app._compose_task("orders")) is not None and task.done()
         )
         await until(pilot, lambda: any("run 1 startup" in e.text for e in viewer.buffer.entries()))
         assert len(service.runs) == 1
@@ -139,10 +139,10 @@ async def test_failed_or_cancelled_operation_preserves_current_stream(
         saved = app._compose_store.path.read_bytes()
         opened, closed = docker.opened.copy(), docker.closed.copy()
         await pilot.press("r", "enter")
-        await until(pilot, lambda: "orders" in app._compose_tasks)
+        await until(pilot, lambda: app._compose_task("orders") is not None)
         if cancel:
             await pilot.press("escape")
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         entries = viewer.buffer.entries()
         assert all(entry in entries for entry in before)
         if not cancel:
@@ -167,7 +167,7 @@ async def test_completion_does_not_retarget_unrelated_selection(tmp_path, monkey
         await until(pilot, lambda: docker.opened[-1:] == ["catalog-api"])
         count = len(docker.opened)
         service.release.set()
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         assert app.selected_container.id == "catalog-api"
         assert len(docker.opened) == count
 
@@ -218,7 +218,7 @@ async def test_temporary_stopped_state_does_not_lose_restart_target(tmp_path, mo
         await until(pilot, lambda: app.selected_container is None)
         docker.inventory[index] = original
         service.release.set()
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         await until(pilot, lambda: app.selected_project == "orders")
         assert app._selection_key == "profile:Orders"
         await until(

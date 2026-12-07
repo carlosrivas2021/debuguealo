@@ -164,19 +164,19 @@ async def test_two_projects_recreate_concurrently_with_separate_output(tmp_path,
         await until(pilot, lambda: app._selection_key.startswith("profile-child:"))
         await until(pilot, lambda: "[Compose · Orders] orders progress" in output(app))
         service.gate("catalog").set()
-        await until(pilot, lambda: app._compose_tasks["catalog"].done())
+        await until(pilot, lambda: app._compose_task("catalog").done())
         await pilot.pause(0.1)
         assert "catalog done" not in output(app)
-        assert not app._compose_tasks["orders"].done()
+        assert not app._compose_task("orders").done()
         select_key(app, "profile:Catalog")
         await until(pilot, lambda: "[Compose · Catalog] catalog done" in output(app))
         assert "[Compose · Catalog] Compose exited 0." in output(app)
         assert "orders" not in output(app)
         service.gate("orders").set()
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         # A new Orders run clears only the Orders buffer.
         await start(app, pilot, service, "profile:Orders", "orders")
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         await until(pilot, lambda: "Compose exited 0" in output(app))
         assert output(app).count("[Compose · Orders] Starting") == 1
         assert "catalog" not in output(app)
@@ -203,7 +203,7 @@ async def test_second_run_of_the_same_project_is_rejected(tmp_path, monkeypatch)
         assert service.runs == [("orders", False), ("catalog", False)]
         service.gate("orders").set()
         service.gate("catalog").set()
-        await until(pilot, lambda: all(task.done() for task in app._compose_tasks.values()))
+        await until(pilot, lambda: all(task.done() for task in app._all_compose_tasks()))
 
 
 async def test_missing_image_consent_waits_for_a_busy_bar_and_stays_bound(tmp_path, monkeypatch):
@@ -238,18 +238,18 @@ async def test_missing_image_consent_waits_for_a_busy_bar_and_stays_bound(tmp_pa
         assert "Answer the pending download prompt first." in notices(app)
         await pilot.click("#inline-compose-confirm")
         await until(pilot, lambda: ("orders", True) in service.runs)
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         assert not app.query_one("#inline-compose").display
         # The retry ran for Orders' own plan while Catalog keeps running.
         assert service.runs == [("orders", False), ("catalog", False), ("orders", True)]
-        assert not app._compose_tasks["catalog"].done()
+        assert not app._compose_task("catalog").done()
         orders = buffered(app, "orders")
         assert "[Compose · Orders] orders pulled" in orders
         assert "[Compose · Orders] Compose retry exited 0." in orders
         assert "catalog" not in orders
         assert "orders" not in output(app)
         service.gate("catalog").set()
-        await until(pilot, lambda: app._compose_tasks["catalog"].done())
+        await until(pilot, lambda: app._compose_task("catalog").done())
 
 
 async def test_escape_cancels_only_the_selected_projects_run(tmp_path, monkeypatch):
@@ -261,15 +261,15 @@ async def test_escape_cancels_only_the_selected_projects_run(tmp_path, monkeypat
         await start(app, pilot, service, "profile:Orders", "orders")
         await start(app, pilot, service, "profile:Catalog", "catalog")
         await pilot.press("escape")
-        await until(pilot, lambda: app._compose_tasks["catalog"].done())
+        await until(pilot, lambda: app._compose_task("catalog").done())
         assert service.cancelled == {"catalog"}
-        assert not app._compose_tasks["orders"].done()
+        assert not app._compose_task("orders").done()
         await until(pilot, lambda: "Compose operation stopped by user" in output(app))
         select_key(app, "profile:Orders")
         await until(pilot, lambda: "orders progress" in output(app))
         assert "stopped by user" not in output(app)
         service.gate("orders").set()
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         await until(pilot, lambda: "[Compose · Orders] Compose exited 0." in output(app))
         assert service.cancelled == {"catalog"}
 
@@ -306,7 +306,7 @@ async def test_app_keeps_eight_project_buffers_and_never_evicts_a_running_run(
         await start(app, pilot, service, "profile:P0", "p0")
         for project in projects[1:]:
             await start(app, pilot, service, f"profile:{project.capitalize()}", project)
-            await until(pilot, lambda project=project: app._compose_tasks[project].done())
+            await until(pilot, lambda project=project: app._compose_task(project).done())
         assert len(app._compose_outputs.projects()) == 8
         select_key(app, "profile:P1")
         await until(pilot, lambda: app.selected_project == "p1")
@@ -317,7 +317,7 @@ async def test_app_keeps_eight_project_buffers_and_never_evicts_a_running_run(
         select_key(app, "profile:P9")
         await until(pilot, lambda: "[Compose · P9] p9 done" in output(app))
         service.gate("p0").set()
-        await until(pilot, lambda: app._compose_tasks["p0"].done())
+        await until(pilot, lambda: app._compose_task("p0").done())
 
 
 async def test_stop_is_refused_for_a_project_being_recreated(tmp_path, monkeypatch):
@@ -344,9 +344,9 @@ async def test_stop_is_refused_for_a_project_being_recreated(tmp_path, monkeypat
         await pilot.click("#inline-compose-confirm")
         await until(pilot, lambda: bool(docker.stops))
         assert docker.stops == [(("gateway-api",), True, 10)]
-        assert not app._compose_tasks["orders"].done()
+        assert not app._compose_task("orders").done()
         service.gate("orders").set()
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         await until(pilot, lambda: not app._stop_tasks)
 
 
@@ -361,12 +361,12 @@ async def test_escape_on_another_project_says_which_run_it_would_stop(tmp_path, 
         await pilot.press("escape")
         await until(pilot, lambda: any("Select Orders" in notice for notice in notices(app)))
         # Esc never stops a run the user is not looking at.
-        assert not app._compose_tasks["orders"].done()
+        assert not app._compose_task("orders").done()
         assert service.cancelled == set()
         select_key(app, "profile:Orders")
         await until(pilot, lambda: app._selection_key == "profile:Orders")
         await pilot.press("escape")
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         assert service.cancelled == {"orders"}
 
 
@@ -378,7 +378,7 @@ async def test_run_start_line_says_how_to_stop_it(tmp_path, monkeypatch):
         await start(app, pilot, service, "profile:Orders", "orders")
         assert "Esc stops it while this project is selected" in buffered(app, "orders")
         service.gate("orders").set()
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
 
 
 @pytest.mark.parametrize(("key", "action"), [("r", "recreate"), ("R", "rebuild")])
@@ -399,9 +399,9 @@ async def test_recreate_on_a_container_targets_only_its_service(tmp_path, monkey
         assert f"/ {target}?" in message(app)
         await pilot.click("#inline-compose-confirm")
         await until(pilot, service.began("orders").is_set)
-        assert app._compose_tasks["orders"] is not None
+        assert app._compose_task("orders") is not None
         service.gate("orders").set()
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         assert f"Starting {action}: orders / {target}" in buffered(app, "orders")
 
 
@@ -418,3 +418,100 @@ async def test_recreate_on_a_profile_row_still_targets_the_whole_profile(
         await pilot.press(key)
         plan = app._inline_plan
         assert (plan.action, plan.service) == (action, None)
+
+
+class ServiceGates(ProjectService):
+    """Fake Compose CLI whose runs are gated per project and service."""
+
+    async def run(self, plan, *, on_output=None, **_options):
+        project = plan.project.project_name
+        key = f"{project}/{plan.service}" if plan.service else project
+        self.runs.append((key, False))
+        on_output(f"{key} progress")
+        self.began(key).set()
+        try:
+            await self.gate(key).wait()
+        except asyncio.CancelledError:
+            self.cancelled.add(key)
+            raise
+        on_output(f"{key} done")
+        return ComposeResult(0, f"{key} done")
+
+
+API = "profile-child:profile:Orders:orders-api"
+WORKER = "profile-child:profile:Orders:orders-worker"
+
+
+async def test_two_services_of_one_project_recreate_concurrently(tmp_path, monkeypatch):
+    service = ServiceGates()
+    app, _docker = create_app(tmp_path, monkeypatch, service)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: bool(app._launch_profiles) and ready(app))
+        await expand_output(pilot)
+        await start(app, pilot, service, API, "orders/api")
+        await start(app, pilot, service, WORKER, "orders/worker")
+        assert service.runs == [("orders/api", False), ("orders/worker", False)]
+        # The second run joins the project transcript instead of clearing it.
+        await until(
+            pilot, lambda: "[Compose · Orders · worker] orders/worker progress" in output(app)
+        )
+        assert "[Compose · Orders · api] orders/api progress" in output(app)
+        # Esc on a service row stops only that service's run.
+        select_key(app, API)
+        await until(pilot, lambda: app._selection_key == API)
+        await pilot.press("escape")
+        await until(pilot, lambda: "orders/api" in service.cancelled)
+        assert "orders/worker" not in service.cancelled
+        service.gate("orders/worker").set()
+        await until(pilot, lambda: not app._project_is_composing("orders"))
+        assert "[Compose · Orders · worker] orders/worker done" in output(app)
+
+
+async def test_same_service_or_whole_project_overlap_is_rejected(tmp_path, monkeypatch):
+    service = ServiceGates()
+    app, _docker = create_app(tmp_path, monkeypatch, service)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: bool(app._launch_profiles) and ready(app))
+        await start(app, pilot, service, API, "orders/api")
+        # The same service again is rejected, naming the service.
+        await pilot.press("r")
+        assert not app.query_one("#inline-compose").display
+        assert "A Compose operation is already running for orders / api." in notices(app)
+        # A whole-project run would recreate the busy service too.
+        select_key(app, "profile:Orders")
+        await until(pilot, lambda: app._selection_key == "profile:Orders")
+        await pilot.press("r")
+        assert not app.query_one("#inline-compose").display
+        assert "A Compose operation is already running for orders." in notices(app)
+        assert service.runs == [("orders/api", False)]
+        service.gate("orders/api").set()
+        await until(pilot, lambda: not app._project_is_composing("orders"))
+        # While the whole project recreates, no single service may start.
+        await start(app, pilot, service, "profile:Orders", "orders")
+        select_key(app, WORKER)
+        await until(pilot, lambda: app._selection_key == WORKER)
+        await pilot.press("r")
+        assert not app.query_one("#inline-compose").display
+        assert service.runs == [("orders/api", False), ("orders", False)]
+        service.gate("orders").set()
+        await until(pilot, lambda: not app._project_is_composing("orders"))
+
+
+async def test_esc_on_an_idle_service_row_stops_no_sibling_run(tmp_path, monkeypatch):
+    service = ServiceGates()
+    app, _docker = create_app(tmp_path, monkeypatch, service)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: bool(app._launch_profiles) and ready(app))
+        await start(app, pilot, service, API, "orders/api")
+        select_key(app, WORKER)
+        await until(pilot, lambda: app._selection_key == WORKER)
+        await pilot.press("escape")
+        await pilot.pause(0.1)
+        assert service.cancelled == set()
+        expected = "No Compose run for worker. Select orders to stop the project's runs."
+        assert expected in notices(app)
+        # The project row still stops every run of the project.
+        select_key(app, "profile:Orders")
+        await until(pilot, lambda: app._selection_key == "profile:Orders")
+        await pilot.press("escape")
+        await until(pilot, lambda: "orders/api" in service.cancelled)

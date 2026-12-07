@@ -90,7 +90,7 @@ async def test_inline_compose_output_streams_and_uses_safe_inline_consent(
             lambda: any("progress [red]literal[/red]" in line.text for line in transcript.lines),
         )
         assert app.screen is screen
-        assert not app._compose_tasks["orders"].done()
+        assert not app._compose_task("orders").done()
         service.release.set()
         await until(
             pilot,
@@ -101,13 +101,13 @@ async def test_inline_compose_output_streams_and_uses_safe_inline_consent(
         assert any("exited 1" in entry.text for entry in output.entries())
         if decision == "enter-cancel":
             await pilot.press("enter")
-            await until(pilot, lambda: app._compose_tasks["orders"].done())
+            await until(pilot, lambda: app._compose_task("orders").done())
             assert len(service.runs) == 1
         else:
             await pilot.click("#inline-compose-confirm")
             await pilot.click("#inline-compose-confirm")
             await until(pilot, lambda: len(service.runs) == 2)
-            await until(pilot, lambda: app._compose_tasks["orders"].done())
+            await until(pilot, lambda: app._compose_task("orders").done())
             assert service.runs[1][1:] == (True, True, "a" * 64)
             assert any("retry failed" in entry.text for entry in output.entries())
             assert any("retry exited 1" in entry.text for entry in output.entries())
@@ -144,7 +144,7 @@ async def test_latest_compose_output_survives_same_profile_refresh_not_other_pro
         app._show_inventory(list(app._inventory.values()), force=True)
         assert output.entries() == retained
         await pilot.press("enter")
-        await until(pilot, lambda: app._compose_tasks["orders"].done())
+        await until(pilot, lambda: app._compose_task("orders").done())
         select_key(app, "project:catalog")
         await until(pilot, lambda: app.selected_project == "catalog")
         await pilot.pause(0.25)
