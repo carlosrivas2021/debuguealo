@@ -204,7 +204,7 @@ automatically.
 | `Shift+R` | Preview Build + Recreate for the selected saved launch profile, or only the selected container's service. |
 | `s` | Confirm stopping the selected visible container or project group. |
 | `a` | Refresh AWS credentials for every profile with `awsCredentials`, then offer Recreate for the running ones. |
-| `Shift+A` | Edit the AWS config and credentials files side by side in the built-in editor (also from Code). |
+| `Shift+A` | Edit the AWS config and credentials files side by side in the built-in editor (also from Code). Releasing a mouse drag copies the selection, so `Cmd+V` or `Ctrl+V` pastes it anywhere; keyboard selections are not copied. |
 | `C` | From the project tree, show `/bin/sh` for the selected running container in the logs area. |
 | `T` | With the project tree focused, open host Bash in the explicit local workspace or the selected central profile's validated working directory; with it open, hide or show it. |
 | `D` | Close open logs and show details for the selected container. |

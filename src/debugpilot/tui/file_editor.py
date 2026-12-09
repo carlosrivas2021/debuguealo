@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from textual import on
+from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -25,6 +25,24 @@ class EditableFile:
     loaded: LoadedText
     language: str | None = None
     normalize: Callable[[str], str] | None = None
+
+
+class _EditorArea(TextArea):
+    """A text area that copies a mouse-drag selection when the button is released.
+
+    Terminals keep Cmd+C for their own selection, which never sees this app's one, so
+    copying on release is what makes Cmd+V work afterwards. Keyboard selections are not
+    copied, so selecting text to replace it with a paste keeps the clipboard intact.
+    """
+
+    async def _on_mouse_up(self, event: events.MouseUp) -> None:
+        dragging = self._selecting
+        await super()._on_mouse_up(event)
+        text = self.selected_text
+        if dragging and text:
+            self.app.copy_to_clipboard(text)
+            noun = "character" if len(text) == 1 else "characters"
+            self.notify(f"Copied {len(text)} {noun}", timeout=2)
 
 
 class FileEditorScreen(Screen[bool]):
@@ -62,7 +80,7 @@ class FileEditorScreen(Screen[bool]):
             for index, file in enumerate(self.files):
                 with Vertical(classes="editor-pane -later" if index else "editor-pane"):
                     yield Static("", classes="editor-title", markup=False)
-                    yield TextArea(
+                    yield _EditorArea(
                         file.loaded.text, language=file.language, show_line_numbers=True,
                         soft_wrap=False, tab_behavior="focus",
                     )

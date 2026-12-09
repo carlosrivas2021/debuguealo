@@ -64,7 +64,7 @@ Debugging Go also needs [Delve](https://github.com/carlosrivas2021/debuguealo/bl
 |---|---|
 | `Ctrl+T` | Switch between **Containers** and **Code** |
 | `?` | List the shortcuts of the area on screen, grouped by task (`Tab` shows the other area, `Esc` closes) |
-| `Ctrl+O` | Edit `launch.json` in the built-in editor (`Ctrl+S` saves, `Esc` closes) |
+| `Ctrl+O` | Edit `launch.json` in the built-in editor (`Ctrl+S` saves, `Esc` closes; releasing a mouse drag copies the selection) |
 | `/` | Filter the list: projects and containers, or Code profiles (`Enter` keeps it, `Esc` clears it) |
 | `Ctrl+Left` / `Ctrl+Right` | Move focus between panes (`Alt+Left` / `Alt+Right` too, for macOS) |
 | Drag with the mouse | Copy the selected text (whole rows in container logs) |
