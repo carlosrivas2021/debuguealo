@@ -186,3 +186,35 @@ async def test_a_late_mount_while_the_panes_are_gone_does_not_raise(tmp_path):
         screen.post_message(TextArea.Changed(TextArea()))
         await pilot.pause()
         assert app.results == []
+
+
+class ClipboardEditorApp(EditorApp):
+    def __init__(self, files):
+        super().__init__(files)
+        self.copied = []
+
+    def copy_to_clipboard(self, text):
+        self.copied.append(text)
+
+
+async def test_releasing_a_mouse_drag_copies_the_selection(tmp_path):
+    files, _config, _ = _aws_files(tmp_path)
+    app = ClipboardEditorApp(files)
+    async with app.run_test(size=(120, 30)) as pilot:
+        await pilot.pause()
+        left, _right = _areas(app)
+        # A plain click selects nothing and copies nothing.
+        await pilot.click(left, offset=(8, 1))
+        assert app.copied == []
+        # Keyboard selection never copies, so it can still be replaced by a paste.
+        left.select_all()
+        await pilot.pause()
+        assert app.copied == []
+        await pilot.mouse_down(left, offset=(6, 1))
+        await pilot.hover(left, offset=(12, 2))
+        await pilot.mouse_up(left, offset=(12, 2))
+        await pilot.pause()
+        assert left.selected_text
+        assert app.copied == [left.selected_text]
+        count = len(left.selected_text)
+        assert f"Copied {count} characters" in _messages(app)
