@@ -19,6 +19,14 @@ class Settings(BaseModel):
     # Building several images from a clean cache can take well over ten minutes.
     compose_timeout_seconds: int = Field(default=3600, ge=60, le=3600)
 
+    @field_validator("docker_endpoint", mode="before")
+    @classmethod
+    def expand_home(cls, value: object) -> object:
+        # unix://~/.colima/default/docker.sock, as written in the Colima and OrbStack docs.
+        if isinstance(value, str) and value.startswith("unix://~"):
+            return "unix://" + str(Path(value.removeprefix("unix://")).expanduser())
+        return value
+
     @field_validator("docker_endpoint")
     @classmethod
     def local_endpoint_only(cls, value: str | None) -> str | None:

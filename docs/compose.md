@@ -104,8 +104,9 @@ and [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/).
 
 ## Trust and limitations
 
-- Only a local Unix socket or Windows named pipe is used. Ambient Docker contexts,
-  `DOCKER_HOST`, Compose overrides, and credential environment variables are not inherited.
+- Only a local Unix socket or Windows named pipe is used, found as described in
+  [configuration](configuration.md). Ambient Docker contexts, `DOCKER_HOST`, Compose
+  overrides, and credential environment variables are not inherited by the Compose process.
   Windows system installation locations (`ProgramFiles`, `ProgramData`) are retained
   so Docker can discover its installed CLI plugins, without reading the user's config.
 - Docker CLI with Compose v2 must already be installed. debugealo does not install it.
