@@ -10,7 +10,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.css.query import NoMatches
 from textual.message import Message
-from textual.widgets import Button, DataTable, Input, Static
+from textual.widgets import Button, DataTable, Input, RichLog, Static
 
 from debugpilot.core.exceptions import ConfigurationError
 from debugpilot.storage.code_projects import CodeProjectStore
@@ -25,6 +25,7 @@ from debugpilot.terminal.session import TerminalUnavailable
 from debugpilot.tui.branch_picker import BranchPicker
 from debugpilot.tui.code_debug import CodeDebug
 from debugpilot.tui.code_terminal import CodeTerminal
+from debugpilot.tui.combined_output import MAX_LINES, CombinedOutput
 from debugpilot.tui.list_filter import ListFilter, matches
 from debugpilot.tui.pane_splitter import PaneSplitter
 from debugpilot.tui.project_finder import FILES, TEXT, ProjectFinder
@@ -79,6 +80,7 @@ class CodeWorkspace(Vertical):
         Binding("shift+f9", "app.edit_breakpoint", "Condition"),
         # Same key as the host terminal in Containers; text fields still type an "o".
         Binding("o", "app.toggle_code_terminal", "Output"),
+        Binding("a", "toggle_all_output", "All output"),
         # Same key as stopping a container in Containers.
         Binding("s", "stop_run", "Stop"),
         # Same key as Recreate in Containers, which Code disables. A live profile
@@ -133,6 +135,7 @@ class CodeWorkspace(Vertical):
         # Branch each profile was launched from; a live session keeps showing it after a checkout.
         self._launch_branches: dict[str, str | None] = {}
         self._run_button = Button("▶ Run", id="code-run")
+        self._time_button = Button("Timestamp: On", id="code-all-output-time", compact=True)
         self._debug_button = Button("Debug", id="code-debug-start")
         self._reconnect_button = Button("Reconnect", id="code-reconnect")
         self._reconnect_button.display = False
@@ -143,8 +146,20 @@ class CodeWorkspace(Vertical):
         self._branch = BranchLabel("", id="code-branch", markup=False)
         self._branch.tooltip = "Switch branch"
         self._branch.display = False
+        # Observer: runs and debug sessions push their output here, tagged by profile, so
+        # one view can show them together without either knowing about that view.
+        self._all_output = RichLog(id="code-all-output", max_lines=MAX_LINES, markup=False,
+                                   wrap=True)
+        # Header row (the timestamp button) above the log; the pane is what shows and hides
+        self._all_pane = Vertical(
+            Horizontal(self._time_button, id="code-all-output-header"),
+            self._all_output, id="code-all-output-pane",
+        )
+        self._all_pane.border_title = "All output · A to go back"
+        self._all_pane.display = False
+        self.combined = CombinedOutput(self._all_output_line)
         self._pane = CodeTerminal(
-            self._run_context_state, id="code-terminal",
+            self._run_context_state, combined=self.combined, id="code-terminal",
             escape_hook=lambda: self.query_one("#code-projects", DataTable).focus(),
         )
         profiles = Vertical(
@@ -162,11 +177,11 @@ class CodeWorkspace(Vertical):
             id="code-profiles-pane",
         )
         # The debug panel is built first so it can sit beside the editor inside the browser.
-        self._debug = CodeDebug(None, self._state, self._debug_finished)
+        self._debug = CodeDebug(None, self._state, self._debug_finished, self.combined)
         self._debug.border_title = "Debug"
         self._bottom = Vertical(
-            self._pane, self._debug.output, self._debug.console, self._debug.input,
-            id="code-bottom")
+            self._pane, self._debug.output, self._all_pane, self._debug.console,
+            self._debug.input, id="code-bottom")
         self._browser = SourceBrowser(
             sidebar_header=profiles, editor_side=self._debug, bottom=self._bottom
         )
@@ -179,6 +194,7 @@ class CodeWorkspace(Vertical):
             yield self._reconnect_button
             yield self._stop_button
             yield Button("↻ Reload", id="code-reload")
+            yield Button("All output", id="code-all-output-button")
             yield self._run_state
             yield self._branch
         yield self._browser
@@ -191,6 +207,41 @@ class CodeWorkspace(Vertical):
 
     def _show_bottom(self) -> None:
         self._bottom.display = True
+
+    def _all_output_line(self, line: Text) -> None:
+        # Hidden, the log would queue every line until shown; CombinedOutput keeps them.
+        if self._all_pane.display:
+            self._all_output.write(line)
+
+    @on(Button.Pressed, "#code-all-output-button")
+    def action_toggle_all_output(self) -> None:
+        """A shows every profile's output together in the bottom area, or goes back."""
+        show = not self._all_pane.display
+        self._all_pane.display = show
+        if show:
+            self._show_bottom()
+            self._redraw_all_output()
+        self._apply_view(self._highlighted_profile())
+
+    def _redraw_all_output(self) -> None:
+        self._all_output.clear()
+        for line in self.combined.lines:
+            self._all_output.write(line)
+
+    @on(Button.Pressed, "#code-all-output-time")
+    def toggle_all_output_time(self) -> None:
+        """Show or hide the arrival time that leads each line of All output."""
+        self.combined.timestamps = not self.combined.timestamps
+        self._time_button.label = (
+            "Timestamp: On" if self.combined.timestamps else "Timestamp: Off")
+        # The label changes length, and a Button keeps its old width until laid out again
+        self._time_button.refresh(layout=True)
+        if self._all_pane.display:
+            self._redraw_all_output()
+
+    def _leave_all_output(self) -> None:
+        # Acting on one profile shows that profile's own view.
+        self._all_pane.display = False
 
     def on_mount(self) -> None:
         self.screen.bindings_updated_signal.subscribe(self, self._bindings_drawn)
@@ -338,8 +389,13 @@ class CodeWorkspace(Vertical):
         # The side panel is for live sessions; a finished one keeps only its output below.
         self._debug.display = debug_live if shell_view else view == "debug" and debug_live
         self._debug.output.display = view == "debug"
-        self._debug.sync_input()
         self._pane.display = view == "run" and run is not None
+        if self._all_pane.display:
+            for pane in self._shells.values():
+                pane.display = False
+            self._debug.output.display = False
+            self._pane.display = False
+        self._debug.sync_input()
         return view
 
     async def action_toggle_shell(self) -> None:
@@ -349,6 +405,7 @@ class CodeWorkspace(Vertical):
         if root is None or self._shutting_down:
             return
         name = profile.name if profile is not None else ""
+        self._leave_all_output()
         shell = self._shells.get(root)
         if shell is not None and shell.display and shell.active:
             self._last_view.pop(name, None)  # Back to whatever run/debug would show.
@@ -639,11 +696,13 @@ class CodeWorkspace(Vertical):
             self.app.notify(message, severity="warning")
             return
         self._last_view[profile.name] = "run"
+        self._leave_all_output()
         self._debug.display = False
         context, created = self._pane.prepare_profile(profile)
         self._pane.display = True
         self._show_bottom()
         if created:
+            self.combined.mark(profile.name, "started")
             self._remember_launch_branch(profile)
             context.start_task = asyncio.create_task(self._start(profile))
             context.start_task.add_done_callback(
@@ -667,6 +726,8 @@ class CodeWorkspace(Vertical):
             return
         self._reconnect_button.display = False
         self._last_view[profile.name] = "debug"
+        self._leave_all_output()
+        self.combined.mark(profile.name, "started")
         self._remember_launch_branch(profile)
         self._debug.start(profile)
         self._sync_controls()
@@ -702,6 +763,7 @@ class CodeWorkspace(Vertical):
             self._sync_controls()
             return
         self._last_view[profile.name] = "debug"
+        self._leave_all_output()
         self._pane.display = False
         self._show_bottom()
         self._remember_launch_branch(profile)
@@ -727,7 +789,7 @@ class CodeWorkspace(Vertical):
         if action in {
             "stop_run", "resize_profiles", "reload_profiles", "restart_run", "focus_prompt",
             "filter_profiles", "cycle_exceptions", "focus_console", "switch_branch",
-            "toggle_shell",
+            "toggle_shell", "toggle_all_output",
             "find_text", "find_file",
         }:
             focused = self.app.focused

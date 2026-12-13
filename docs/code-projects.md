@@ -47,7 +47,17 @@ there are), source in
 the center, the **Debug** panel (controls, stack, variables) on the right while a debug
 session is selected, and the bottom area below: the Code terminal for runs or **Debug output**
 for debug sessions. **O** hides or shows the bottom area; typing an "o" in a text field or a
-terminal still types it. The footer lists the shortcuts
+terminal still types it. **A** shows the output of every profile together in the bottom
+area: each line starts with the time debugealo received it (`12:04:31.482`, local), then
+`[profile]` as a filled badge in a color of its own, so it is never mistaken for a color the
+program prints itself. The **Timestamp: On/Off** button, in the row at the top of the view, hides or shows that
+time, on lines already shown too, for programs that print their own. It never changes the
+program's own text or the single-profile views. Runs and debug sessions are included, with a `── started ──` / `── Exited: 0 ──` line when a run begins or ends. **A**
+(or the **All output** button) again goes back to the selected profile's view; **F5**, **Shift+F5** and **T** also leave it.
+Only the last 2000 lines are kept. The text is the program's output as plain lines: cursor
+movements and screen clears are dropped, a progress bar rewritten with a carriage return
+shows its last state, a color does not carry over to the next line, and a line shows once
+its newline arrives (an unfinished one appears when the run ends). The footer lists the shortcuts
 available in the current area. Selecting a profile shows one bottom view: its live session,
 otherwise the run or debug view you used last for that profile.
 
