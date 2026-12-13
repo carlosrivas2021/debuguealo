@@ -111,9 +111,10 @@ class CodeWorkspace(Vertical):
         Binding("alt+right", "focus_pane(1)", show=False, priority=True),
     ]
 
-    def __init__(self):
+    def __init__(self, host_shell="bash"):
         super().__init__(id="code-workspace")
         self.store = CodeProjectStore()
+        self._host_shell = host_shell
         self._profiles = {}
         self._shutting_down = False
         self._restarting = False
@@ -356,6 +357,7 @@ class CodeWorkspace(Vertical):
         if shell is None:
             shell = TerminalPane(
                 classes="code-shell",
+                host_shell=self._host_shell,
                 escape_hook=lambda: self.query_one("#code-projects", DataTable).focus(),
                 exit_hook=lambda: self._shell_exited(root, shell),
                 # The border follows the folder the shell is in after a cd.
@@ -581,6 +583,12 @@ class CodeWorkspace(Vertical):
         self.query_one(SourceBrowser).reload()
         self._sync_controls()
         self.app.notify(f"Switched to {choice}.")
+
+    def set_host_shell(self, shell: str) -> None:
+        """The next T opens this shell; shells already running are left alone."""
+        self._host_shell = shell
+        for pane in self._shells.values():
+            pane.host_shell = shell
 
     def _remember_launch_branch(self, profile):
         self._launch_branches[profile.name] = current_branch(profile.root)

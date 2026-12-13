@@ -51,7 +51,7 @@ terminal still types it. The footer lists the shortcuts
 available in the current area. Selecting a profile shows one bottom view: its live session,
 otherwise the run or debug view you used last for that profile.
 
-**T** opens a Bash shell in the bottom area, in the folder at the root of the file tree, and
+**T** opens a shell (your login shell, or the one chosen in **Ctrl+P → Shell**; see [terminal](terminal.md#host-shell)) in the bottom area, in the folder at the root of the file tree, and
 puts the cursor in it; its border names the folder it is in and follows each `cd`. **T** is also the key for Host Bash in
 Containers. Each project keeps its own shell: selecting another profile shows that
 profile's view, and coming back shows the shell still running. **Escape** returns focus to the

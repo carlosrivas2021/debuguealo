@@ -18,6 +18,8 @@ Default `config.toml` locations are provided by Platformdirs:
 event_queue_size = 256
 docker_timeout_seconds = 3
 compose_timeout_seconds = 3600
+# Optional shell for T on the host: bash, zsh, fish, sh or pwsh. Omit it for Auto.
+# host_shell = "zsh"
 # Optional. Windows default; Docker Desktop may use dockerDesktopLinuxEngine instead.
 docker_endpoint = "npipe:////./pipe/docker_engine"
 ```
@@ -45,6 +47,14 @@ private worker, so the variable and context files are read by debugealo itself o
 the socket path. To pin a socket, set it explicitly; a leading `~` is expanded, for example
 `docker_endpoint = "unix://~/.colima/default/docker.sock"`. Docker Desktop may use
 `unix:///Users/YOUR_USER/.docker/run/docker.sock`.
+
+The shell that **T** opens on the host is chosen in this order: the one picked in the app
+(**Ctrl+P → Shell**, saved in `shell.json` beside `config.toml`), then `host_shell` above, then
+**Auto**. Auto is the login shell named by `$SHELL` when it is one of the supported shells and
+is installed, otherwise Bash. The list in **Ctrl+P → Shell** shows Auto (with the shell it
+resolves to) and every supported shell found on `PATH`; **Enter** chooses, **Esc** closes. A
+choice applies to the next **T**; a shell that is already open keeps running. `config.toml` is
+never rewritten; delete `shell.json` to go back to `host_shell` or Auto.
 
 The color theme picked in the app (**Ctrl+P → Theme**) is saved in `theme.json` in the
 same folder, as `{"version": 1, "theme": "nord"}`; delete it to go back to **debugealo**.
