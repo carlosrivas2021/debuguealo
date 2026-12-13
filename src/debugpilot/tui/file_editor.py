@@ -50,9 +50,11 @@ class FileEditorScreen(Screen[bool]):
     FileEditorScreen #editor-status { height: 1; padding: 0 1; color: $text-muted; }
     """
 
-    def __init__(self, files: list[EditableFile]):
+    def __init__(self, files: list[EditableFile], on_save: Callable[[], None] | None = None):
         super().__init__()
         self.files = files
+        # Runs after every successful save, so views refresh without closing the editor.
+        self._after_save = on_save
         self._saved_any = False
         # Texts when Esc first warned; a second Esc discards only if nothing changed since.
         self._discard_snapshot: list[str] | None = None
@@ -123,6 +125,8 @@ class FileEditorScreen(Screen[bool]):
             saved += 1
         if saved:
             self._saved_any = True
+            if self._after_save is not None:
+                self._after_save()
             self.notify(f"Saved {saved} file{'s' if saved != 1 else ''}", timeout=2)
         self._refresh_titles()
 

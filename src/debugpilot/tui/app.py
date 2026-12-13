@@ -1813,7 +1813,7 @@ class DebugPilotApp(App):
         from debugpilot.tui.file_editor import FileEditorScreen
 
         if not self._editor_open():
-            self.push_screen(FileEditorScreen(files), on_close)
+            self.push_screen(FileEditorScreen(files, lambda: on_close(True)), on_close)
 
     def _editor_open(self) -> bool:
         from debugpilot.tui.file_editor import FileEditorScreen
@@ -2018,6 +2018,7 @@ class DebugPilotApp(App):
                 resolve_profile=self._project_from_profile,
                 profile_selected=self._profile_selected,
                 launch_store=self._launch_store,
+                launch_saved=self._update_launch_profiles,
             )
         )
 

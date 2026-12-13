@@ -13,7 +13,7 @@ from debugpilot.core.exceptions import ConfigurationError
 from debugpilot.storage.launch_profiles import LaunchProfileStore
 
 
-class SaveLaunchDialog(ModalScreen):
+class SaveLaunchDialog(ModalScreen[bool]):
     BINDINGS = [("escape", "close", "Close")]
     DEFAULT_CSS = """
     SaveLaunchDialog { align: center middle; background: $background 80%; }
@@ -35,6 +35,7 @@ class SaveLaunchDialog(ModalScreen):
         self.configuration.pop("pendingReason", None)
         self.configuration.pop("discoveryHash", None)
         self.existing = store.path.exists()
+        self.saved = False
 
     def compose(self) -> ComposeResult:
         with VerticalScroll():
@@ -81,6 +82,7 @@ class SaveLaunchDialog(ModalScreen):
             self.query_one("#launch-save-status", Static).update(str(error))
             return
         self.existing = True
+        self.saved = True
         self.query_one("#launch-save-json", TextArea).text = self._json()
         self.query_one("#launch-save-confirm", Button).disabled = True
         self.query_one("#launch-save-status", Static).update("Saved. No Docker operation was run.")
@@ -98,4 +100,4 @@ class SaveLaunchDialog(ModalScreen):
 
     @on(Button.Pressed, "#launch-save-close")
     def action_close(self) -> None:
-        self.dismiss()
+        self.dismiss(self.saved)

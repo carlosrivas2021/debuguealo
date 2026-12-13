@@ -161,6 +161,12 @@ async def test_explicit_save_creates_launch_without_running_compose(tmp_path, mo
         assert len(json.loads(path.read_bytes())["configurations"]) == 1
         assert not service.previews and not service.runs
         assert list(path.parent.iterdir()) == [path]
+        refreshed = []
+        compose = app.screen_stack[-2]
+        assert isinstance(compose, ComposeDialog)
+        compose.launch_saved = lambda: refreshed.append(1)
+        app.screen.query_one("#launch-save-close", Button).press()
+        await until(pilot, lambda: bool(refreshed))
 
 
 async def test_existing_launch_save_offers_copy_without_overwriting(tmp_path, monkeypatch):
