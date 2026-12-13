@@ -41,11 +41,23 @@ def _windows_platform() -> bool:
 REPORT_FOLDER = "printf '\\033]7;file://%s%s\\007' \"${HOSTNAME:-}\" \"$PWD\""
 
 
+# Git for Windows exports a PS1 that calls __git_ps1, defined only by the profile files that
+# --noprofile skips; without it every prompt prints "command not found". An empty stand-in
+# keeps the rest of the prompt. A real definition is never replaced, and `if` keeps the
+# command's exit status at 0.
+STUB_GIT_PS1 = (
+    "if [[ $PS1 == *__git_ps1* ]] && ! declare -F __git_ps1 >/dev/null; "
+    "then __git_ps1() { :; }; fi"
+)
+
+
 def _host_environment() -> dict[str, str]:
     """The user's environment, with the folder report run before any prompt command."""
     env = dict(os.environ)
     existing = env.get("PROMPT_COMMAND")
-    env["PROMPT_COMMAND"] = REPORT_FOLDER + (f"; {existing}" if existing else "")
+    env["PROMPT_COMMAND"] = f"{STUB_GIT_PS1}; {REPORT_FOLDER}" + (
+        f"; {existing}" if existing else ""
+    )
     return env
 
 

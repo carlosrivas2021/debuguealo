@@ -129,3 +129,38 @@ def test_pane_hands_its_shell_to_every_session():
     assert pane._make_session(on_output=lambda _text: None).host_shell == "fish"
     assert TerminalPane()._make_session(on_output=lambda _text: None).host_shell == "bash"
 
+
+def _prompt_output(prompt_command: str, ps1: str, script: str = "") -> str:
+    import subprocess
+
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash is not installed")
+    result = subprocess.run(
+        [bash, "--noprofile", "--norc", "-i"],
+        input=f"{script}exit\n", capture_output=True, text=True, timeout=20,
+        env={**os.environ, "PS1": ps1, "PROMPT_COMMAND": prompt_command},
+    )
+    return result.stdout + result.stderr
+
+
+def test_a_prompt_calling_git_ps1_does_not_fail_without_the_profile_files():
+    ps1 = "start `__git_ps1` end\\n$ "
+    assert "command not found" in _prompt_output("", ps1)  # the failure being fixed
+    output = _prompt_output(session_module._host_environment()["PROMPT_COMMAND"], ps1)
+    assert "command not found" not in output and "start  end" in output
+
+
+def test_an_existing_git_ps1_is_not_replaced():
+    ps1 = "start `__git_ps1` end\\n$ "
+    output = _prompt_output(
+        session_module._host_environment()["PROMPT_COMMAND"], ps1,
+        script="__git_ps1() { printf REAL; }\n",
+    )
+    assert "start REAL end" in output
+
+
+def test_the_stub_leaves_a_prompt_without_git_ps1_alone():
+    env = session_module._host_environment()["PROMPT_COMMAND"]
+    output = _prompt_output(env, "plain\\n$ ", script="declare -F __git_ps1; echo rc=$?\n")
+    assert "rc=1" in output  # no stand-in was defined
