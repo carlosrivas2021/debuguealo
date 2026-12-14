@@ -18,6 +18,8 @@ Default `config.toml` locations are provided by Platformdirs:
 event_queue_size = 256
 docker_timeout_seconds = 3
 compose_timeout_seconds = 3600
+# Host terminal shell (T in Containers and Code): "bash" (default) or "zsh".
+shell = "zsh"
 # Windows default; Docker Desktop may use dockerDesktopLinuxEngine instead.
 docker_endpoint = "npipe:////./pipe/docker_engine"
 ```
@@ -36,6 +38,12 @@ SDK request timeout 1–30 seconds. This timeout is per request; the diagnostic 
 has an end-to-end deadline of twice that value plus three seconds for startup and cleanup.
 `compose_timeout_seconds` (60–3600, default 3600) bounds each Compose action from the
 dashboard, including builds; use **Stop CLI** to cancel one earlier.
+
+`shell` picks the host terminal opened with **T** in Containers and Code: `bash` or `zsh`,
+by name on `PATH` or by absolute path (for example `/bin/zsh`); other shells are an error.
+Bash starts clean, without your profile or `.bashrc`, as before. zsh runs your own startup
+files (`.zshenv` and `.zshrc`, honoring `ZDOTDIR`), so your prompt, aliases and plugins
+work; debugealo only adds a `precmd` hook that reports the folder after `cd`.
 
 ## Upgrade an existing checkout
 

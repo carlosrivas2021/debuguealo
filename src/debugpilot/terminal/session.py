@@ -13,7 +13,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from debugpilot.core.models import ContainerInfo
 from debugpilot.storage.config import Settings
@@ -49,14 +49,53 @@ def _host_environment() -> dict[str, str]:
     return env
 
 
-def _host_argv() -> list[str]:
-    name = "bash.exe" if _windows_platform() else "bash"
-    bash = shutil.which(name)
-    if not bash:
+# zsh starts from a private ZDOTDIR whose files run the user's own and hand ZDOTDIR back,
+# then report the folder before each prompt, as Bash's PROMPT_COMMAND does.
+_ZSHENV = """# Written by debugealo: run the user's .zshenv, then come back for .zshrc.
+ZDOTDIR="${DEBUGEALO_USER_ZDOTDIR:-$HOME}"
+[[ -r "$ZDOTDIR/.zshenv" ]] && source "$ZDOTDIR/.zshenv"
+DEBUGEALO_USER_ZDOTDIR="$ZDOTDIR"
+ZDOTDIR="$DEBUGEALO_ZDOTDIR"
+"""
+_ZSHRC = """# Written by debugealo: run the user's .zshrc, then report the folder per prompt.
+ZDOTDIR="$DEBUGEALO_USER_ZDOTDIR"
+unset DEBUGEALO_USER_ZDOTDIR DEBUGEALO_ZDOTDIR
+[[ -r "$ZDOTDIR/.zshrc" ]] && source "$ZDOTDIR/.zshrc"
+autoload -Uz add-zsh-hook
+_debugealo_report_folder() { printf '\\033]7;file://%s%s\\007' "${HOST:-}" "$PWD" }
+add-zsh-hook precmd _debugealo_report_folder
+"""
+
+
+def _is_zsh(shell: str | None) -> bool:
+    return shell is not None and PurePath(shell).name.removesuffix(".exe") == "zsh"
+
+
+def _zsh_startup(folder: Path) -> dict[str, str]:
+    """Write zsh's private startup files; return the variables that point zsh at them."""
+    (folder / ".zshenv").write_text(_ZSHENV, encoding="utf-8")
+    (folder / ".zshrc").write_text(_ZSHRC, encoding="utf-8")
+    return {
+        "ZDOTDIR": str(folder),
+        "DEBUGEALO_ZDOTDIR": str(folder),
+        "DEBUGEALO_USER_ZDOTDIR": os.environ.get("ZDOTDIR", ""),
+    }
+
+
+def _host_argv(shell: str | None = None) -> list[str]:
+    name = shell or ("bash.exe" if _windows_platform() else "bash")
+    executable = shutil.which(name)
+    if not executable:
+        if shell is None:
+            raise TerminalUnavailable(
+                f"{name} was not found on PATH; install Bash to open a host terminal."
+            )
         raise TerminalUnavailable(
-            f"{name} was not found on PATH; install Bash to open a host terminal."
+            f"{shell} was not found on PATH; install it or change `shell` in config.toml."
         )
-    return [bash, "--noprofile", "--norc", "-i"]
+    if _is_zsh(shell):
+        return [executable, "-i"]
+    return [executable, "--noprofile", "--norc", "-i"]
 
 
 def _docker_argv(
@@ -137,10 +176,18 @@ class TerminalSession:
     _exit_notified: bool = True
     _docker_config: tempfile.TemporaryDirectory | None = field(default=None, init=False, repr=False)
 
-    async def open_host(self, cwd: Path, rows: int = 24, columns: int = 80) -> None:
+    async def open_host(
+        self, cwd: Path, rows: int = 24, columns: int = 80, shell: str | None = None
+    ) -> None:
+        argv = _host_argv(shell)
+        if _is_zsh(shell):
+            await self._open(
+                argv, cwd, _dimensions(rows, columns), dict(os.environ),
+                docker_config=False, startup=_zsh_startup,
+            )
+            return
         await self._open(
-            _host_argv(), cwd, _dimensions(rows, columns), _host_environment(),
-            docker_config=False,
+            argv, cwd, _dimensions(rows, columns), _host_environment(), docker_config=False,
         )
 
     async def open_container(
@@ -153,6 +200,7 @@ class TerminalSession:
     async def _open(
         self, argv: list[str], cwd: Path, dimensions: tuple[int, int],
         env: dict[str, str] | None = None, *, docker_config: bool | None = None,
+        startup: Callable[[Path], dict[str, str]] | None = None,
     ) -> None:
         if not await asyncio.to_thread(cwd.is_dir):
             raise TerminalUnavailable(f"Terminal working directory does not exist: {cwd}")
@@ -166,6 +214,11 @@ class TerminalSession:
             if isolate:
                 docker_config = tempfile.TemporaryDirectory(prefix="debugpilot-exec-")
                 env = {**env, "DOCKER_CONFIG": docker_config.name}
+            elif startup is not None:
+                # A shell's private startup files live as long as the session, like the
+                # private Docker config, and are removed with it.
+                docker_config = tempfile.TemporaryDirectory(prefix="debugpilot-shell-")
+                env = {**(env or {}), **startup(Path(docker_config.name))}
             if _windows_platform():
                 self._open_windows(argv, cwd, dimensions, env)
             else:

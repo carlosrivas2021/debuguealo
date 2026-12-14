@@ -22,8 +22,9 @@ class FakeSession:
         self.resized = asyncio.Event()
         self.closed = False
 
-    async def open_host(self, cwd, rows, columns):
+    async def open_host(self, cwd, rows, columns, shell=None):
         self.host_open = (cwd, rows, columns)
+        self.host, self.shell = self.host_open, shell
 
     async def open_container(self, container, endpoint, cwd, rows, columns):
         self.container_open = (container, endpoint, cwd, rows, columns)

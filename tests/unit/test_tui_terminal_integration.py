@@ -19,8 +19,9 @@ class FakeSession:
         self.writes = []
         self.closed = False
 
-    async def open_host(self, cwd, rows, columns):
+    async def open_host(self, cwd, rows, columns, shell=None):
         self.host = (cwd, rows, columns)
+        self.shell = shell
 
     async def open_container(self, container, endpoint, cwd, rows, columns):
         self.container = (container, endpoint, cwd, rows, columns)
@@ -261,7 +262,7 @@ async def test_container_shell_rejects_stopped_target_without_starting(fake_term
 async def test_host_startup_error_is_visible_and_fake_session_is_closed(
     fake_terminal, monkeypatch, tmp_path
 ):
-    async def fail_open(self, cwd, rows, columns):
+    async def fail_open(self, cwd, rows, columns, shell=None):
         raise RuntimeError("Bash is unavailable")
 
     monkeypatch.setattr(FakeSession, "open_host", fail_open)
@@ -284,7 +285,7 @@ async def test_t_again_cancels_a_pending_host_open(monkeypatch, tmp_path):
     cancelled = asyncio.Event()
 
     class PendingSession(FakeSession):
-        async def open_host(self, cwd, rows, columns):
+        async def open_host(self, cwd, rows, columns, shell=None):
             entered.set()
             try:
                 await release.wait()

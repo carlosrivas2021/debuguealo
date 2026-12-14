@@ -26,7 +26,7 @@ class FixtureSession:
     def __init__(self, **callbacks):
         self.callbacks = callbacks
 
-    async def open_host(self, *_args):
+    async def open_host(self, *_args, **_options):
         self.callbacks["on_output"]("Fixture shell — not a real Bash process\r\n")
 
     async def close_session(self):

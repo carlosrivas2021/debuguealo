@@ -131,7 +131,7 @@ async def test_quitting_while_a_shell_is_opening_never_leaves_it_running(monkeyp
     events: list[str] = []
 
     class SlowSession(FakeSession):
-        async def open_host(self, cwd, rows, columns):
+        async def open_host(self, cwd, rows, columns, shell=None):
             events.append("opening")
             entered.set()
             try:

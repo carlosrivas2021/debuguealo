@@ -1,6 +1,6 @@
 import re
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from platformdirs import user_config_path
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from debugpilot.core.exceptions import ConfigurationError
 
 MAX_CONFIG_BYTES = 64 * 1024
+# Host terminals run Bash or zsh, named on PATH or by an absolute path.
+HOST_SHELLS = {"bash", "zsh"}
 
 
 class Settings(BaseModel):
@@ -18,6 +20,19 @@ class Settings(BaseModel):
     docker_endpoint: str | None = Field(default=None, max_length=4096)
     # Building several images from a clean cache can take well over ten minutes.
     compose_timeout_seconds: int = Field(default=3600, ge=60, le=3600)
+    # The host terminal's shell (T in Containers and Code); Bash when unset.
+    shell: str | None = Field(default=None, max_length=4096)
+
+    @field_validator("shell")
+    @classmethod
+    def bash_or_zsh(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        name = PurePath(value).name.removesuffix(".exe")
+        named = value == name or PurePath(value).is_absolute()
+        if "\x00" in value or name not in HOST_SHELLS or not named:
+            raise ValueError("shell must be bash or zsh, by name or absolute path.")
+        return value
 
     @field_validator("docker_endpoint")
     @classmethod

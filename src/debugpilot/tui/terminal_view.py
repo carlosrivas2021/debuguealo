@@ -98,6 +98,7 @@ class TerminalContext:
     cwd: Path
     container: ContainerInfo | None = None
     endpoint: str | None = None
+    shell: str | None = None
 
 
 class TerminalPane(Widget):
@@ -140,8 +141,8 @@ class TerminalPane(Widget):
     def active_kind(self) -> str | None:
         return self._terminal_context.kind if self.active and self._terminal_context else None
 
-    async def open_host(self, cwd: Path) -> None:
-        await self._open(TerminalContext("host", Path(cwd)))
+    async def open_host(self, cwd: Path, shell: str | None = None) -> None:
+        await self._open(TerminalContext("host", Path(cwd), shell=shell))
 
     async def open_container(self, container: ContainerInfo, endpoint: str, cwd: Path) -> None:
         await self._open(TerminalContext("container", Path(cwd), container, endpoint))
@@ -173,7 +174,7 @@ class TerminalPane(Widget):
 
     async def _start_session(self, context: TerminalContext) -> None:
         if context.kind == "host":
-            await self._session.open_host(context.cwd, *self._screen_size())
+            await self._session.open_host(context.cwd, *self._screen_size(), shell=context.shell)
         else:
             await self._session.open_container(
                 context.container, context.endpoint, context.cwd, *self._screen_size()

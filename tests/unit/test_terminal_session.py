@@ -103,7 +103,7 @@ async def test_public_host_open_uses_real_controlling_pty_and_decodes_split_utf8
         "os.write(1,b'\\xc3');time.sleep(.03);os.write(1,b'\\xa9'); "
         "print(' TTY='+str(os.isatty(0))+' FG='+str(os.tcgetpgrp(0)==os.getpgrp()),flush=True)"
     )
-    monkeypatch.setattr(session_module, "_host_argv", lambda: [sys.executable, "-c", code])
+    monkeypatch.setattr(session_module, "_host_argv", lambda *_: [sys.executable, "-c", code])
     session = TerminalSession(lambda text: (observed.append(text), ready.set()))
 
     try:
@@ -128,7 +128,7 @@ async def test_host_directory_is_validated_before_process_start(
     def should_not_start(self, *_args, **_kwargs):
         pytest.fail("missing directory must not start")
 
-    monkeypatch.setattr(session_module, "_host_argv", lambda: ["bash.exe", "-i"])
+    monkeypatch.setattr(session_module, "_host_argv", lambda *_: ["bash.exe", "-i"])
     monkeypatch.setattr(TerminalSession, "_open_posix", should_not_start)
     session = TerminalSession(lambda _text: None)
     with pytest.raises(TerminalUnavailable, match="working directory"):
@@ -170,7 +170,7 @@ async def test_decoded_empty_chunk_is_not_terminal_eof(monkeypatch, tmp_path, ch
         exits.append("exited")
         exited.set()
 
-    monkeypatch.setattr(session_module, "_host_argv", lambda: [sys.executable])
+    monkeypatch.setattr(session_module, "_host_argv", lambda *_: [sys.executable])
     monkeypatch.setattr(TerminalSession, "_open_posix", open_adapter)
     monkeypatch.setattr(session_module.os, "read", read_adapter)
     monkeypatch.setattr(session_module.os, "close", close_adapter)
