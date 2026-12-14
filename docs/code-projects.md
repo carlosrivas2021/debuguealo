@@ -47,7 +47,7 @@ there are), source in
 the center, the **Debug** panel (controls, stack, variables) on the right while a debug
 session is selected, and the bottom area below: the Code terminal for runs or **Debug output**
 for debug sessions. **O** hides or shows the bottom area; typing an "o" in a text field or a
-terminal still types it. **A** shows the output of every profile together in the bottom
+terminal still types it. Drag the gray line at the top of the bottom area up or down to make it taller or shorter. **A** shows the output of every profile together in the bottom
 area: each line starts with the time debugealo received it (`12:04:31.482`, local), then
 `[profile]` as a filled badge in a color of its own, so it is never mistaken for a color the
 program prints itself. The **Timestamp: On/Off** button, in the row at the top of the view, hides or shows that

@@ -13,6 +13,7 @@ from debugpilot.storage.config import Settings
 from debugpilot.tui.app import DebugPilotApp
 from debugpilot.tui.code_workspace import CodeWorkspace
 from debugpilot.tui.combined_output import MAX_LINE_CHARS, PALETTE, CombinedOutput
+from debugpilot.tui.pane_splitter import PaneSplitter
 
 NOW = datetime(2026, 12, 13, 12, 4, 31, 482_000)
 STAMP = "12:04:31.482 "
@@ -225,3 +226,35 @@ async def test_the_time_button_sits_in_a_header_row_above_the_log(monkeypatch, t
         assert button.y == pane.y + 1 and log.y - button.bottom == 1
         assert pane.y <= button.y < log.y and button.x >= pane.x
         assert button.bottom <= log.y
+
+
+async def test_dragging_the_bottom_handle_resizes_the_bottom_area(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    async with app.run_test(size=(160, 50)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        await pilot.pause(0.3)
+        bottom, handle = workspace._bottom, app.query_one("#code-bottom-splitter")
+        editor = app.query_one("#source-editor-row")
+        start, editor_start = bottom.size.height, editor.size.height
+        profiles_before = app.query_one("#code-projects", DataTable).size.height
+
+        top = handle.region.y
+        await pilot.mouse_down(handle, offset=(5, 0))
+        # Screen coordinates: the handle moves with the layout while it is dragged
+        await pilot.hover(None, offset=(5 + handle.region.x, top - 4))
+        await pilot.mouse_up(None, offset=(5 + handle.region.x, top - 4))
+        await pilot.pause(0.3)
+        assert bottom.size.height == start + 4
+        assert editor.size.height == editor_start - 4
+        # The profile list has its own handle and did not move
+        assert app.query_one("#code-projects", DataTable).size.height == profiles_before
+
+        # Dragged far down, the area stops at its minimum height
+        workspace.post_message(PaneSplitter.Moved(handle, 500))
+        await pilot.pause(0.3)
+        assert bottom.size.height == 4
+        # Dragged far up, the editor keeps its minimum height
+        workspace.post_message(PaneSplitter.Moved(handle, -500))
+        await pilot.pause(0.3)
+        assert editor.size.height == 6

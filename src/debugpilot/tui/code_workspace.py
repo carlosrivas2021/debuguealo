@@ -180,6 +180,7 @@ class CodeWorkspace(Vertical):
         self._debug = CodeDebug(None, self._state, self._debug_finished, self.combined)
         self._debug.border_title = "Debug"
         self._bottom = Vertical(
+            PaneSplitter(id="code-bottom-splitter"),
             self._pane, self._debug.output, self._all_pane, self._debug.console,
             self._debug.input, id="code-bottom")
         self._browser = SourceBrowser(
@@ -945,9 +946,19 @@ class CodeWorkspace(Vertical):
     def action_resize_profiles(self, rows: int) -> None:
         self._set_profile_rows(self._profile_rows + rows)
 
-    @on(PaneSplitter.Moved)
+    @on(PaneSplitter.Moved, "#code-profiles-splitter")
     def _splitter_moved(self, event) -> None:
         self._set_profile_rows(self._profile_rows + event.rows)
+
+    @on(PaneSplitter.Moved, "#code-bottom-splitter")
+    def _bottom_splitter_moved(self, event) -> None:
+        """Dragging the handle up makes the bottom area taller, down shorter."""
+        editor = self.query_one("#source-editor-row")
+        height = self._bottom.size.height - event.rows
+        # The editor row keeps its own minimum height, and the bottom area its CSS minimum
+        most = self._bottom.size.height + editor.size.height - editor.styles.min_height.value
+        self._bottom.styles.height = max(
+            int(self._bottom.styles.min_height.value), min(height, int(most)))
 
     def _set_profile_rows(self, rows: int) -> None:
         """Resize the profile list, leaving the file tree at least MIN_TREE_ROWS."""
