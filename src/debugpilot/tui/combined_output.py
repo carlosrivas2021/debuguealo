@@ -49,6 +49,9 @@ class CombinedOutput:
         # Whether lines lead with their arrival time; turning it off hides it for lines
         # already received too, because the time is kept apart from the rest of the line
         self.timestamps = True
+        # Only lines containing this text (ignoring case) are shown, as they are shown; empty
+        # shows every line. The lines themselves are all kept.
+        self.query = ""
         self._entries: deque[tuple[str, Text]] = deque(maxlen=max_lines)
         self._on_line = on_line
         self._pending: dict[str, str] = {}
@@ -56,7 +59,15 @@ class CombinedOutput:
 
     @property
     def lines(self) -> list[Text]:
-        return [self._render(entry) for entry in self._entries]
+        shown = (self._render(entry) for entry in self._entries)
+        return [line for line in shown if self._matches(line)]
+
+    def _matches(self, line: Text) -> bool:
+        return self.query.casefold() in line.plain.casefold()
+
+    def plain_text(self) -> str:
+        """Every line shown, without colors."""
+        return "\n".join(line.plain for line in self.lines)
 
     def _render(self, entry: tuple[str, Text]) -> Text:
         stamp, rest = entry
@@ -106,4 +117,6 @@ class CombinedOutput:
         entry = (self._clock().strftime("%H:%M:%S.%f")[:-3], rest)
         self._entries.append(entry)
         if self._on_line is not None:
-            self._on_line(self._render(entry))
+            line = self._render(entry)
+            if self._matches(line):
+                self._on_line(line)

@@ -10,7 +10,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.css.query import NoMatches
 from textual.message import Message
-from textual.widgets import Button, DataTable, Input, RichLog, Static
+from textual.widgets import Button, DataTable, Input, Static
 
 from debugpilot.core.exceptions import ConfigurationError
 from debugpilot.storage.code_projects import CodeProjectStore
@@ -29,6 +29,7 @@ from debugpilot.tui.combined_output import MAX_LINES, CombinedOutput
 from debugpilot.tui.list_filter import ListFilter, matches
 from debugpilot.tui.pane_splitter import PaneSplitter
 from debugpilot.tui.project_finder import FILES, TEXT, ProjectFinder
+from debugpilot.tui.selectable_log import SelectableRichLog
 from debugpilot.tui.source_browser import SourceBrowser, SourceText
 from debugpilot.tui.terminal_view import TerminalPane
 from debugpilot.tui.theme import theme_style
@@ -81,6 +82,8 @@ class CodeWorkspace(Vertical):
         # Same key as the host terminal in Containers; text fields still type an "o".
         Binding("o", "app.toggle_code_terminal", "Output"),
         Binding("a", "toggle_all_output", "All output"),
+        # The filter of All output; a letter-free key, so it also works from a text field
+        Binding("ctrl+f", "filter_all_output", "Filter output"),
         # Same key as stopping a container in Containers.
         Binding("s", "stop_run", "Stop"),
         # Same key as Recreate in Containers, which Code disables. A live profile
@@ -136,6 +139,11 @@ class CodeWorkspace(Vertical):
         self._launch_branches: dict[str, str | None] = {}
         self._run_button = Button("▶ Run", id="code-run")
         self._time_button = Button("Timestamp: On", id="code-all-output-time", compact=True)
+        self._copy_button = Button("Copy all", id="code-all-output-copy", compact=True)
+        self._scroll_button = Button("H-scroll: Off", id="code-all-output-scroll", compact=True)
+        self._follow_button = Button("Follow: On", id="code-all-output-follow", compact=True)
+        self._filter = Input(placeholder="Filter lines", id="code-all-output-filter",
+                             compact=True)
         self._debug_button = Button("Debug", id="code-debug-start")
         self._reconnect_button = Button("Reconnect", id="code-reconnect")
         self._reconnect_button.display = False
@@ -148,11 +156,14 @@ class CodeWorkspace(Vertical):
         self._branch.display = False
         # Observer: runs and debug sessions push their output here, tagged by profile, so
         # one view can show them together without either knowing about that view.
-        self._all_output = RichLog(id="code-all-output", max_lines=MAX_LINES, markup=False,
-                                   wrap=True)
-        # Header row (the timestamp button) above the log; the pane is what shows and hides
+        self._all_output = SelectableRichLog(
+            lambda: self.combined.lines, id="code-all-output", max_lines=MAX_LINES,
+            markup=False, wrap=True)
+        # Header row (the timestamp and copy buttons) above the log; the pane is what shows
+        # and hides
         self._all_pane = Vertical(
-            Horizontal(self._time_button, id="code-all-output-header"),
+            Horizontal(self._time_button, self._scroll_button, self._follow_button,
+                       self._copy_button, self._filter, id="code-all-output-header"),
             self._all_output, id="code-all-output-pane",
         )
         self._all_pane.border_title = "All output · A to go back"
@@ -224,10 +235,46 @@ class CodeWorkspace(Vertical):
             self._redraw_all_output()
         self._apply_view(self._highlighted_profile())
 
+    def action_filter_all_output(self) -> None:
+        """Ctrl+F opens All output when it is hidden and goes to its filter field."""
+        if not self._all_pane.display:
+            self.action_toggle_all_output()
+        self._filter.focus()
+
     def _redraw_all_output(self) -> None:
-        self._all_output.clear()
-        for line in self.combined.lines:
-            self._all_output.write(line)
+        self._all_output.redraw()
+
+    @on(Button.Pressed, "#code-all-output-scroll")
+    def toggle_all_output_scroll(self) -> None:
+        """Off wraps lines to the view; on keeps each line whole and scrolls sideways."""
+        self._all_output.wrap = not self._all_output.wrap
+        self._scroll_button.label = "H-scroll: Off" if self._all_output.wrap else "H-scroll: On"
+        self._scroll_button.refresh(layout=True)
+        if self._all_pane.display:
+            self._redraw_all_output()
+
+    @on(Input.Changed, "#code-all-output-filter")
+    def all_output_filter_changed(self, event: Input.Changed) -> None:
+        """Show only the lines that contain the text, as they are shown."""
+        event.stop()
+        self.combined.query = event.value
+        if self._all_pane.display:
+            self._redraw_all_output()
+
+    @on(Button.Pressed, "#code-all-output-follow")
+    def toggle_all_output_follow(self) -> None:
+        """On keeps the view at the newest line; off leaves it where the user is reading."""
+        log = self._all_output
+        log.auto_scroll = not log.auto_scroll
+        self._follow_button.label = "Follow: On" if log.auto_scroll else "Follow: Off"
+        self._follow_button.refresh(layout=True)
+        if log.auto_scroll:
+            log.scroll_end(animate=False)
+
+    @on(Button.Pressed, "#code-all-output-copy")
+    def copy_all_output(self) -> None:
+        """Copy every kept line as shown, with the time only while Timestamp is on."""
+        self.app.copy_selection(self.combined.plain_text())
 
     @on(Button.Pressed, "#code-all-output-time")
     def toggle_all_output_time(self) -> None:

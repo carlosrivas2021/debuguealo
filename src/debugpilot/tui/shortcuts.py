@@ -86,6 +86,8 @@ SECTIONS: dict[str, tuple[tuple[str, tuple[Shortcut, ...]], ...]] = {
             Shortcut("E", "Pause on uncaught exceptions → all → none", ("e",)),
             Shortcut("O", "Show or hide the terminal or debug output", ("o",)),
             Shortcut("A", "Show every profile's output together, tagged by profile", ("a",)),
+            Shortcut("Ctrl+F", "Filter the lines of every profile's output (opens it if hidden)",
+                     ("ctrl+f",)),
             Shortcut("T", "Open a shell at the project's root, or go back", ("t",)),
             Shortcut("P", "Go to the running program's input (Esc returns)", ("p",)),
             Shortcut("Shift+PgUp / PgDn", "Scroll the terminal back / forward (or the wheel)"),

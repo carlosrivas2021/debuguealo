@@ -52,7 +52,16 @@ area: each line starts with the time debugealo received it (`12:04:31.482`, loca
 `[profile]` as a filled badge in a color of its own, so it is never mistaken for a color the
 program prints itself. The **Timestamp: On/Off** button, in the row at the top of the view, hides or shows that
 time, on lines already shown too, for programs that print their own. It never changes the
-program's own text or the single-profile views. Runs and debug sessions are included, with a `── started ──` / `── Exited: 0 ──` line when a run begins or ends. **A**
+program's own text or the single-profile views. Lines wrap to the width of the view, and wrap again
+when the window is resized. Drag over the text to select it (it is copied when you let go), or press the
+**Copy all** button, the last one in the row, to copy every line shown, with the time only while
+Timestamp is On. The **Filter lines** field after it shows only the lines that contain the text
+(ignoring case, matched against the line as shown, so `[Hello gamma]` or `gamma` picks one profile);
+Copy all copies just those lines, and an empty field shows every line again. **Ctrl+F** goes to
+the field, opening All output first if it is hidden. **H-scroll: Off/On** (off by default) stops wrapping: each line keeps its full
+width and the view scrolls sideways, so ASCII art such as a startup banner stays whole. **Follow: On/Off** (on by default) keeps the
+view at the newest line; turn it off to read or copy while output keeps arriving, and on again to
+jump back to the end. Runs and debug sessions are included, with a `── started ──` / `── Exited: 0 ──` line when a run begins or ends. **A**
 (or the **All output** button) again goes back to the selected profile's view; **F5**, **Shift+F5** and **T** also leave it.
 Only the last 2000 lines are kept. The text is the program's output as plain lines: cursor
 movements and screen clears are dropped, a progress bar rewritten with a carriage return

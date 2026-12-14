@@ -228,6 +228,94 @@ async def test_the_time_button_sits_in_a_header_row_above_the_log(monkeypatch, t
         assert button.bottom <= log.y
 
 
+
+async def test_all_output_wraps_to_the_pane_width_not_the_console_width(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        workspace.combined.write("Orders", "word " * 80 + "\n")
+        workspace.action_toggle_all_output()
+        await pilot.pause(0.5)
+        log = workspace._all_output
+        pane = log.scrollable_content_region.width
+        assert pane > 100
+        widths = [strip.cell_length for strip in log.lines]
+        # 400 characters plus the prefix fit in four rows of the wide pane, not six of 80
+        assert 80 < max(widths) <= pane and len(widths) <= 5
+        # A line that arrives while the view is open wraps the same way
+        workspace.combined.write("Orders", "word " * 80 + "\n")
+        await pilot.pause(0.3)
+        assert 80 < max(strip.cell_length for strip in log.lines) <= pane
+
+
+async def test_all_output_wraps_again_when_the_window_is_resized(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        workspace.combined.write("Orders", "word " * 80 + "\n")
+        workspace.action_toggle_all_output()
+        await pilot.pause(0.3)
+        log = workspace._all_output
+        wide = len(log.lines)
+        await pilot.resize_terminal(100, 40)
+        await pilot.pause(0.5)
+        assert len(log.lines) > wide
+        assert max(strip.cell_length for strip in log.lines) <= log.scrollable_content_region.width
+
+
+async def test_text_in_all_output_can_be_selected(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        workspace.combined.write("Orders", "first\nsecond\n")
+        workspace.action_toggle_all_output()
+        await pilot.pause(0.3)
+        log = workspace._all_output
+        # Drag from the start of the first row to the end of the second
+        await pilot.mouse_down(log, offset=(0, 0))
+        await pilot.hover(log, offset=(60, 1))
+        await pilot.mouse_up(log, offset=(60, 1))
+        await pilot.pause(0.2)
+        text = app.screen.get_selected_text()
+        assert text and "[Orders] first" in text and "[Orders] second" in text
+
+
+async def test_copy_all_copies_the_lines_as_shown(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    copied = []
+    monkeypatch.setattr(DebugPilotApp, "copy_to_clipboard",
+                        lambda self, text: copied.append(text))
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        workspace.combined.write("Orders", "one\n")
+        workspace.combined.write("Catalog", "two\n")
+        workspace.action_toggle_all_output()
+        await pilot.pause(0.3)
+        assert await pilot.click("#code-all-output-copy")
+        await pilot.pause(0.3)
+        lines = copied[-1].split("\n")
+        assert lines[0][2] == ":" and lines[0].endswith("[Orders] one")
+        assert lines[1].endswith("[Catalog] two")
+        assert await pilot.click("#code-all-output-time")
+        await pilot.pause(0.3)
+        assert await pilot.click("#code-all-output-copy")
+        await pilot.pause(0.3)
+        assert copied[-1] == "[Orders] one\n[Catalog] two"
+
+
+def test_plain_text_follows_the_timestamp_setting():
+    output = CombinedOutput(clock=lambda: datetime(2026, 1, 1, 9, 8, 7, 654000))
+    output.write("A", "x\n")
+    assert output.plain_text() == "09:08:07.654 [A] x"
+    output.timestamps = False
+    assert output.plain_text() == "[A] x"
+    assert CombinedOutput().plain_text() == ""
+
+
 async def test_dragging_the_bottom_handle_resizes_the_bottom_area(monkeypatch, tmp_path):
     app = two_profiles(monkeypatch, tmp_path)
     async with app.run_test(size=(160, 50)) as pilot:
@@ -258,3 +346,200 @@ async def test_dragging_the_bottom_handle_resizes_the_bottom_area(monkeypatch, t
         workspace.post_message(PaneSplitter.Moved(handle, -500))
         await pilot.pause(0.3)
         assert editor.size.height == 6
+
+
+async def test_a_wide_banner_stays_whole_when_all_output_opens(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        banner = ["\x1b[32m┌" + "─" * 68 + "┐\x1b[0m", "│" + " Fiber ".center(68) + "│",
+                  "└" + "─" * 68 + "┘"]
+        for row in banner:
+            workspace.combined.write("Orders", row + "\n")
+        workspace.action_toggle_all_output()
+        await pilot.pause(0.5)
+        log = workspace._all_output
+        # With the time and the badge each banner row is about 90 cells: one row each,
+        # not cut at the 80-column console width
+        assert len(log.lines) == 3
+        assert log.lines[0].text.rstrip().endswith("┐")
+
+
+async def test_h_scroll_keeps_a_wide_line_whole_and_scrolls_sideways(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        workspace.combined.write("Orders", "┌" + "─" * 198 + "┐\n")
+        workspace.action_toggle_all_output()
+        await pilot.pause(0.3)
+        log = workspace._all_output
+        assert str(workspace._scroll_button.label) == "H-scroll: Off"
+        assert len(log.lines) > 1 and log.max_scroll_x == 0
+
+        assert await pilot.click("#code-all-output-scroll")
+        await pilot.pause(0.5)
+        assert str(workspace._scroll_button.label) == "H-scroll: On"
+        assert len(log.lines) == 1 and log.max_scroll_x > 0
+        assert log.lines[0].text.rstrip().endswith("┐")
+        # A line arriving now stays whole too
+        workspace.combined.write("Orders", "x" * 300 + "\n")
+        await pilot.pause(0.3)
+        assert len(log.lines) == 2 and log.lines[1].text.rstrip().endswith("x")
+
+        assert await pilot.click("#code-all-output-scroll")
+        await pilot.pause(0.5)
+        assert len(log.lines) > 2 and log.max_scroll_x == 0
+
+
+async def test_follow_off_keeps_the_view_where_the_user_is_reading(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    async with app.run_test(size=(140, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        for number in range(80):
+            workspace.combined.write("Orders", f"line {number}\n")
+        workspace.action_toggle_all_output()
+        await pilot.pause(0.5)
+        log = workspace._all_output
+        assert str(workspace._follow_button.label) == "Follow: On"
+        assert log.scroll_y == log.max_scroll_y > 0
+
+        assert await pilot.click("#code-all-output-follow")
+        await pilot.pause(0.3)
+        assert str(workspace._follow_button.label) == "Follow: Off"
+        log.scroll_to(y=10, animate=False)
+        await pilot.pause(0.2)
+        for number in range(80, 100):
+            workspace.combined.write("Orders", f"line {number}\n")
+        await pilot.pause(0.3)
+        assert log.scroll_y == 10 and log.max_scroll_y > 10
+
+        # Redrawing for the Timestamp button keeps the place too
+        assert await pilot.click("#code-all-output-time")
+        await pilot.pause(0.5)
+        assert log.scroll_y == 10
+
+        # Following again goes to the newest line, and new lines keep it there
+        assert await pilot.click("#code-all-output-follow")
+        await pilot.pause(0.5)
+        assert str(workspace._follow_button.label) == "Follow: On"
+        assert log.scroll_y == log.max_scroll_y
+        workspace.combined.write("Orders", "newest\n")
+        await pilot.pause(0.3)
+        assert log.scroll_y == log.max_scroll_y
+
+
+async def test_the_horizontal_bar_is_a_thin_line_that_still_drags(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        workspace.combined.write("Orders", "x" * 300 + "\n")
+        workspace.action_toggle_all_output()
+        await pilot.pause(0.3)
+        assert await pilot.click("#code-all-output-scroll")
+        await pilot.pause(0.5)
+        log = workspace._all_output
+        bar = log.horizontal_scrollbar
+        assert bar.size.height == 1
+        options = app.console.options.update(width=bar.size.width, height=1)
+        segments = [segment for segment in app.console.render(bar.render(), options)
+                    if segment.text.strip("\n")]
+        assert segments and all(set(segment.text) == {"▄"} for segment in segments)
+        assert sum(len(segment.text) for segment in segments) == bar.size.width
+        # The thumb keeps its grab handler, so dragging still works
+        assert any(segment.style.meta.get("@mouse.down") == "grab" for segment in segments)
+        # The vertical bar is untouched
+        assert log.vertical_scrollbar.renderer.__name__ == "ScrollBarRender"
+
+
+def test_a_filter_shows_only_matching_lines_as_shown_and_keeps_the_rest():
+    seen = []
+    output = CombinedOutput(seen.append, clock=lambda: datetime(2026, 1, 1, 9, 8, 7, 654000))
+    output.write("Orders", "paid 12\nfailed 13\n")
+    output.write("Catalog", "paid 14\n")
+    output.query = "PAID"
+    assert [line.plain[13:] for line in output.lines] == ["[Orders] paid 12", "[Catalog] paid 14"]
+    # The badge and the time are part of the line as shown
+    output.query = "catalog"
+    assert len(output.lines) == 1
+    output.query = "09:08:07"
+    assert len(output.lines) == 3
+    # A new line that does not match is kept but not announced
+    output.query = "paid"
+    announced = len(seen)
+    output.write("Orders", "failed 15\n")
+    output.write("Orders", "paid 16\n")
+    assert len(seen) == announced + 1
+    output.query = ""
+    assert len(output.lines) == 5
+    output.query = "nothing like this"
+    assert output.lines == [] and output.plain_text() == ""
+
+
+async def test_the_filter_input_narrows_the_view_and_copy_all(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    copied = []
+    monkeypatch.setattr(DebugPilotApp, "copy_to_clipboard",
+                        lambda self, text: copied.append(text))
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        workspace.combined.write("Orders", "paid 1\nfailed 2\n")
+        workspace.combined.write("Catalog", "paid 3\n")
+        workspace.action_toggle_all_output()
+        await pilot.pause(0.3)
+        log = workspace._all_output
+        assert len(log.lines) == 2 + 1
+
+        # Letters that are shortcuts elsewhere (a, o, t) type into the field
+        assert await pilot.click("#code-all-output-filter")
+        await pilot.press(*"paid")
+        await pilot.pause(0.3)
+        assert workspace._filter.value == "paid" and workspace._all_pane.display
+        assert len(log.lines) == 2
+        # A line that arrives while filtering is shown only if it matches
+        workspace.combined.write("Orders", "failed 4\npaid 5\n")
+        await pilot.pause(0.3)
+        assert len(log.lines) == 3
+
+        assert await pilot.click("#code-all-output-copy")
+        await pilot.pause(0.3)
+        assert copied[-1].count("\n") == 2 and "failed" not in copied[-1]
+
+        workspace._filter.value = ""
+        await pilot.pause(0.3)
+        assert len(log.lines) == 5
+
+
+async def test_copy_all_is_the_last_button_of_the_header(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        workspace.action_toggle_all_output()
+        await pilot.pause(0.3)
+        header = workspace._all_pane.query_one("#code-all-output-header")
+        buttons = [button.id for button in header.query("Button")]
+        assert buttons[-1] == "code-all-output-copy" and len(buttons) == 4
+        assert workspace._copy_button.region.right <= workspace._filter.region.x
+
+
+async def test_ctrl_f_goes_to_the_filter_and_opens_all_output_first(monkeypatch, tmp_path):
+    app = two_profiles(monkeypatch, tmp_path)
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        app.query_one("#code-projects", DataTable).focus()
+        assert not workspace._all_pane.display
+        await pilot.press("ctrl+f")
+        await pilot.pause(0.3)
+        assert workspace._all_pane.display and app.focused is workspace._filter
+        # Typing goes to the field, then Ctrl+F from the field keeps it focused
+        await pilot.press("a", "b")
+        await pilot.press("ctrl+f")
+        await pilot.pause(0.2)
+        assert workspace._filter.value == "ab" and app.focused is workspace._filter
+        assert workspace._all_pane.display
