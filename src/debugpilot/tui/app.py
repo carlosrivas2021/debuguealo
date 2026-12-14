@@ -1609,7 +1609,7 @@ class DebugPilotApp(App):
                 if kind == "container":
                     await pane.open_container(target, endpoint, cwd)
                 else:
-                    await pane.open_host(cwd)
+                    await pane.open_host(cwd, self.engine.settings.shell)
                 if not self._closing:
                     self._terminal_status(f"{context_label} · Esc returns to left table")
                     self.call_after_refresh(pane.focus)

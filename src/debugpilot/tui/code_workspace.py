@@ -377,7 +377,8 @@ class CodeWorkspace(Vertical):
 
         async def open_shell() -> None:
             try:
-                await shell.open_host(root)  # Focuses the shell once it runs.
+                # Focuses the shell once it runs.
+                await shell.open_host(root, self.app.engine.settings.shell)
             except TerminalUnavailable as error:
                 if not self._shutting_down:
                     self._state(f"Shell unavailable: {error}")

@@ -31,7 +31,7 @@ class FakeSession:
         self.close_count = 0
         self.writes = []
 
-    async def open_host(self, cwd, rows, columns):
+    async def open_host(self, cwd, rows, columns, shell=None):
         self.cwd = cwd
 
     async def close_session(self):
