@@ -1,6 +1,7 @@
 import re
 import tomllib
 from pathlib import Path
+from typing import Literal
 
 from platformdirs import user_config_path
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -8,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from debugpilot.core.exceptions import ConfigurationError
 
 MAX_CONFIG_BYTES = 64 * 1024
+HostShell = Literal["bash", "zsh", "fish", "sh", "pwsh"]
 
 
 class Settings(BaseModel):
@@ -16,8 +18,19 @@ class Settings(BaseModel):
     event_queue_size: int = Field(default=256, ge=1, le=10_000)
     docker_timeout_seconds: int = Field(default=3, ge=1, le=30)
     docker_endpoint: str | None = Field(default=None, max_length=4096)
+    # Shell that T opens on the host; containers always get /bin/sh.
+    # None means Auto: the app's own choice, else the login shell (storage/host_shell.py)
+    host_shell: HostShell | None = None
     # Building several images from a clean cache can take well over ten minutes.
     compose_timeout_seconds: int = Field(default=3600, ge=60, le=3600)
+
+    @field_validator("docker_endpoint", mode="before")
+    @classmethod
+    def expand_home(cls, value: object) -> object:
+        # unix://~/.colima/default/docker.sock, as written in the Colima and OrbStack docs.
+        if isinstance(value, str) and value.startswith("unix://~"):
+            return "unix://" + str(Path(value.removeprefix("unix://")).expanduser())
+        return value
 
     @field_validator("docker_endpoint")
     @classmethod

@@ -53,6 +53,7 @@ class ComposeDialog(ModalScreen):
         resolve_profile: Callable[[LaunchProfile], ComposeProject] | None = None,
         profile_selected: Callable[[str, str], None] | None = None,
         launch_store: LaunchProfileStore | None = None,
+        launch_saved: Callable[[], None] | None = None,
     ):
         super().__init__()
         self.service = service
@@ -70,6 +71,7 @@ class ComposeDialog(ModalScreen):
         self.resolve_profile = resolve_profile
         self.profile_selected = profile_selected
         self.launch_store = launch_store
+        self.launch_saved = launch_saved
         self._selected_launch: LaunchProfile | None = None
         self._profile_project: ComposeProject | None = None
         self._paths_visible = True
@@ -261,7 +263,11 @@ class ComposeDialog(ModalScreen):
             raw["projectDirectory"] = directory
         else:
             raw.pop("projectDirectory", None)
-        self.app.push_screen(SaveLaunchDialog(self.launch_store, raw))
+        self.app.push_screen(SaveLaunchDialog(self.launch_store, raw), self._launch_dialog_closed)
+
+    def _launch_dialog_closed(self, saved: bool | None) -> None:
+        if saved and self.launch_saved is not None:
+            self.launch_saved()
 
     @on(Button.Pressed, "#compose-browse")
     def browse(self) -> None:

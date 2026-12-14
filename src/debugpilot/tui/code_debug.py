@@ -456,9 +456,11 @@ class DebugContext:
 class CodeDebug(Vertical):
     """Own one debugger per frozen profile while presenting only the selected one."""
 
-    def __init__(self, browser, state_changed, finished):
+    def __init__(self, browser, state_changed, finished, combined=None):
         super().__init__(id='code-debug')
         self.browser = browser
+        # Also receives the debugged program's output, tagged with its profile.
+        self.combined = combined
         self.state_changed = state_changed
         self.finished = finished
         self.contexts: dict[tuple, DebugContext] = {}
@@ -869,6 +871,8 @@ class CodeDebug(Vertical):
     def _deliver_output(self, context, generation, message):
         if self._current(context, generation):
             self._append_output(context, message)
+            if self.combined is not None:
+                self.combined.write_line(context.profile.name, message)
 
     def _append_output(self, context, message):
         context.output.append(message)

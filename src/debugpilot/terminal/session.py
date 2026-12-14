@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from debugpilot.core.models import ContainerInfo
-from debugpilot.storage.config import Settings
+from debugpilot.storage.config import HostShell, Settings
 
 MAX_ROWS = 200
 MAX_COLUMNS = 500
@@ -41,11 +41,23 @@ def _windows_platform() -> bool:
 REPORT_FOLDER = "printf '\\033]7;file://%s%s\\007' \"${HOSTNAME:-}\" \"$PWD\""
 
 
+# Git for Windows exports a PS1 that calls __git_ps1, defined only by the profile files that
+# --noprofile skips; without it every prompt prints "command not found". An empty stand-in
+# keeps the rest of the prompt. A real definition is never replaced, and `if` keeps the
+# command's exit status at 0.
+STUB_GIT_PS1 = (
+    "if [[ $PS1 == *__git_ps1* ]] && ! declare -F __git_ps1 >/dev/null; "
+    "then __git_ps1() { :; }; fi"
+)
+
+
 def _host_environment() -> dict[str, str]:
     """The user's environment, with the folder report run before any prompt command."""
     env = dict(os.environ)
     existing = env.get("PROMPT_COMMAND")
-    env["PROMPT_COMMAND"] = REPORT_FOLDER + (f"; {existing}" if existing else "")
+    env["PROMPT_COMMAND"] = f"{STUB_GIT_PS1}; {REPORT_FOLDER}" + (
+        f"; {existing}" if existing else ""
+    )
     return env
 
 
@@ -57,6 +69,58 @@ def _host_argv() -> list[str]:
             f"{name} was not found on PATH; install Bash to open a host terminal."
         )
     return [bash, "--noprofile", "--norc", "-i"]
+
+
+# zsh reads its startup files from $ZDOTDIR. A private one runs the user's own files first
+# and then adds the folder report, so aliases, prompt and PATH changes still apply.
+_ZSHENV = """\
+export ZDOTDIR="${DEBUGEALO_USER_ZDOTDIR:-$HOME}"
+[[ -r "$ZDOTDIR/.zshenv" ]] && source "$ZDOTDIR/.zshenv"
+export DEBUGEALO_USER_ZDOTDIR="${ZDOTDIR:-$HOME}"
+export ZDOTDIR="$DEBUGEALO_ZDOTDIR"
+"""
+_ZSHRC = """\
+export ZDOTDIR="$DEBUGEALO_USER_ZDOTDIR"
+unset DEBUGEALO_USER_ZDOTDIR DEBUGEALO_ZDOTDIR
+[[ -r "$ZDOTDIR/.zshrc" ]] && source "$ZDOTDIR/.zshrc"
+__debugealo_folder() { printf '\\033]7;file://%s%s\\007' "${HOST:-}" "$PWD" }
+precmd_functions+=(__debugealo_folder)
+"""
+_FISH_FOLDER = (
+    "function __debugealo_folder --on-event fish_prompt; "
+    "printf '\\033]7;file://%s%s\\007' $hostname $PWD; end"
+)
+
+
+def _host_launch(
+    shell: str,
+) -> tuple[list[str], dict[str, str], tempfile.TemporaryDirectory | None]:
+    """Command, environment and private startup folder (if any) for the host shell."""
+    if shell == "bash":
+        return _host_argv(), _host_environment(), None
+    path = shutil.which(shell)
+    if not path:
+        raise TerminalUnavailable(
+            f"{shell} was not found on PATH; install it or change host_shell in the configuration."
+        )
+    env = dict(os.environ)
+    if shell == "fish":
+        # --init-command runs after config.fish, so the user's own setup is kept.
+        return [path, "-i", "--init-command", _FISH_FOLDER], env, None
+    if shell == "zsh":
+        scratch = tempfile.TemporaryDirectory(prefix="debugpilot-zsh-")
+        try:
+            (Path(scratch.name) / ".zshenv").write_text(_ZSHENV, encoding="utf-8")
+            (Path(scratch.name) / ".zshrc").write_text(_ZSHRC, encoding="utf-8")
+        except OSError:
+            scratch.cleanup()
+            raise
+        if "ZDOTDIR" in env:
+            env["DEBUGEALO_USER_ZDOTDIR"] = env["ZDOTDIR"]
+        env["DEBUGEALO_ZDOTDIR"] = env["ZDOTDIR"] = scratch.name
+        return [path, "-i"], env, scratch
+    # sh and pwsh open without the folder report, so their border keeps the starting folder.
+    return [path, "-NoLogo"] if shell == "pwsh" else [path, "-i"], env, None
 
 
 def _docker_argv(
@@ -135,13 +199,16 @@ class TerminalSession:
         default_factory=lambda: codecs.getincrementaldecoder("utf-8")("replace")
     )
     _exit_notified: bool = True
+    # Which shell open_host starts; the pane sets it from the configuration.
+    host_shell: HostShell = "bash"
+    # A private folder owned by this session (container Docker config, or the host zsh's
+    # startup files), removed when the session ends.
     _docker_config: tempfile.TemporaryDirectory | None = field(default=None, init=False, repr=False)
 
     async def open_host(self, cwd: Path, rows: int = 24, columns: int = 80) -> None:
-        await self._open(
-            _host_argv(), cwd, _dimensions(rows, columns), _host_environment(),
-            docker_config=False,
-        )
+        argv, env, scratch = _host_launch(self.host_shell)
+        await self._open(argv, cwd, _dimensions(rows, columns), env, docker_config=False,
+                         scratch=scratch)
 
     async def open_container(
         self, container: ContainerInfo, endpoint: str, cwd: Path,
@@ -153,15 +220,21 @@ class TerminalSession:
     async def _open(
         self, argv: list[str], cwd: Path, dimensions: tuple[int, int],
         env: dict[str, str] | None = None, *, docker_config: bool | None = None,
+        scratch: tempfile.TemporaryDirectory | None = None,
     ) -> None:
-        if not await asyncio.to_thread(cwd.is_dir):
-            raise TerminalUnavailable(f"Terminal working directory does not exist: {cwd}")
-        if not self._closed:
-            await self.close_session()
+        try:
+            if not await asyncio.to_thread(cwd.is_dir):
+                raise TerminalUnavailable(f"Terminal working directory does not exist: {cwd}")
+            if not self._closed:
+                await self.close_session()
+        except BaseException:
+            if scratch is not None:
+                scratch.cleanup()
+            raise
         # A private Docker config isolates container shells; by default it follows `env`,
         # as before. Code runs pass their environment without it.
         isolate = env is not None if docker_config is None else docker_config
-        docker_config = None
+        docker_config = scratch
         try:
             if isolate:
                 docker_config = tempfile.TemporaryDirectory(prefix="debugpilot-exec-")

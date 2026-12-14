@@ -108,8 +108,11 @@ class TerminalPane(Widget):
     # advertising Esc keeps the footer from going blank with no way back.
     BINDINGS = [Binding("escape", "release_focus", "Back to list")]
 
-    def __init__(self, *, escape_hook=None, exit_hook=None, cwd_hook=None, **kwargs) -> None:
+    def __init__(
+        self, *, escape_hook=None, exit_hook=None, cwd_hook=None, host_shell="bash", **kwargs
+    ) -> None:
         super().__init__(**kwargs)
+        self.host_shell = host_shell
         self._escape_hook = escape_hook
         # Called when the shell ends on its own (`exit`), never on an explicit close.
         self._exit_hook = exit_hook
@@ -169,7 +172,9 @@ class TerminalPane(Widget):
         self.focus()
 
     def _make_session(self, **callbacks):
-        return TerminalSession(**callbacks)
+        session = TerminalSession(**callbacks)
+        session.host_shell = self.host_shell
+        return session
 
     async def _start_session(self, context: TerminalContext) -> None:
         if context.kind == "host":

@@ -25,10 +25,12 @@ class CodeTerminal(TerminalPane):
     """Code run output. Focus is never taken automatically so profile navigation keeps
     its arrows; the border title tells whether the terminal is receiving keys."""
 
-    def __init__(self, on_state, **kwargs):
+    def __init__(self, on_state, combined=None, **kwargs):
         super().__init__(**kwargs)
         self.border_title = IDLE_TITLE
         self._on_state = on_state
+        # Also receives every run's output, tagged with its profile (the All output view).
+        self._combined = combined
         self.contexts: dict[str, CodeRunContext] = {}
         self.selected_key: str | None = None
 
@@ -121,6 +123,8 @@ class CodeTerminal(TerminalPane):
     def _finish(self, context, ended, marker):
         """Close the transcript with a visible marker and no cursor waiting for input."""
         context.ended = ended
+        if self._combined is not None:
+            self._combined.mark(context.profile.name, marker)
         separator = "\r\n" if context.screen.cursor.x else ""
         context.stream.feed(f"{separator}── {marker} ──\r\n\x1b[?25l")
         if self.selected_context is context:
@@ -179,6 +183,8 @@ class CodeTerminal(TerminalPane):
         if context.generation != generation or context.stopping:
             return
         context.stream.feed(text[:MAX_FEED_CHARS])
+        if self._combined is not None:
+            self._combined.write(context.profile.name, text[:MAX_FEED_CHARS])
         if self.selected_context is context:
             self._screen = context.screen
             self._stream = context.stream
