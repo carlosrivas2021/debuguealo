@@ -875,7 +875,7 @@ class CodeWorkspace(Vertical):
     def action_resize_profiles(self, rows: int) -> None:
         self._set_profile_rows(self._profile_rows + rows)
 
-    @on(PaneSplitter.Moved)
+    @on(PaneSplitter.Moved, "#code-profiles-splitter")
     def _splitter_moved(self, event) -> None:
         self._set_profile_rows(self._profile_rows + event.rows)
 

@@ -110,6 +110,8 @@ class DebugPilotApp(App):
         Binding("c", "open_container_terminal", "Container shell"),
         # Same key as the shell in Code: opens host Bash, then hides or shows it.
         Binding("t", "toggle_host_terminal", "Host terminal"),
+        Binding("alt+up", "resize_host_terminal(1)", show=False),
+        Binding("alt+down", "resize_host_terminal(-1)", show=False),
         Binding("r", "recreate_selected", "Recreate"),
         Binding("R,shift+r", "build_selected", "Build + Recreate"),
         Binding("s", "stop_selected", "Stop"),
@@ -1488,6 +1490,10 @@ class DebugPilotApp(App):
             self._focus_terminal_selection()
         else:
             self.call_after_refresh(self._host_terminal_pane.focus)
+
+    def action_resize_host_terminal(self, rows: int) -> None:
+        """Alt+Up / Alt+Down move the host shell's top edge up or down one row."""
+        self.query_one(HostTerminal).resize(rows)
 
     def _left_table_focused(self) -> bool:
         return (

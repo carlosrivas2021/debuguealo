@@ -107,12 +107,12 @@ Button:disabled { color: $text-disabled; background: $surface; }
 #compose-output-toggle { width: 5; min-width: 5; height: 1; }
 #compose-output-viewer { height: 1fr; padding: 0 1; background: $background; }
 #terminal-context { width: 1fr; height: 1; color: $text-muted; padding: 0 1; }
-#terminal-pane { height: 1fr; min-height: 2; }
+/* The host shell's own rows; its splitter and Alt+Up / Alt+Down change them. */
+#terminal-pane { height: 10; min-height: 2; }
 /* Docked so it stays at the bottom even when only auto-height details sit above it. */
-#host-terminal { dock: bottom; height: 12; min-height: 6; border-top: solid $border-blurred; background: $background; }
+#host-terminal { dock: bottom; height: auto; background: $background; }
 #host-terminal-controls { height: 1; background: $surface; }
-/* O collapses the host shell to its title bar without closing the session. */
-#host-terminal.minimized { height: 2; min-height: 2; }
+/* T collapses the host shell to its title bar without closing the session. */
 #host-terminal.minimized #terminal-pane { display: none; }
 #debugger-state { display: none; }
 #inline-compose { display: none; height: 3; background: $warning-muted; }
@@ -127,7 +127,7 @@ Button:disabled { color: $text-disabled; background: $surface; }
 .compact #empty-welcome Button { height: 1; border: none; padding: 0; }
 .compact #profile-actions { display: none; }
 .compact #container-info { display: none; }
-.compact #host-terminal { height: 8; }
+.compact #terminal-pane { height: 6; }
 .compact .detail-card { min-height: 4; }
 .compact #debugger-state { display: none; }
 .compact #code-status { height: 1; max-height: 1; }

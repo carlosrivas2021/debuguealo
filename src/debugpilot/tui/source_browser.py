@@ -22,11 +22,15 @@ from debugpilot.core.exceptions import ConfigurationError
 from debugpilot.storage.breakpoints import BreakpointOptions, BreakpointStore
 from debugpilot.tui.breakpoint_dialog import DIALOG_ROWS, BreakpointDialog
 from debugpilot.tui.breakpoint_list import BreakpointList, BreakpointsTitle
+from debugpilot.tui.pane_splitter import PaneSplitter
 from debugpilot.tui.theme import theme_style
 
 # Dark yellow keeps syntax colors readable while marking the paused line.
 EXECUTION_LINE_STYLE = Style(bgcolor="#6b5d00")
 HINT_GAP = 4
+# Dragging the bottom splitter keeps both the editor and the bottom panel usable.
+MIN_EDITOR_ROWS = 6
+MIN_BOTTOM_ROWS = 4
 SOURCE_HINT = (
     "Select a file. F9 or click the gutter to toggle a breakpoint; "
     "Shift+F9 adds a condition or log message."
@@ -268,7 +272,21 @@ class SourceBrowser(Vertical):
                     if self._editor_side is not None:
                         yield self._editor_side
                 if self._bottom is not None:
+                    # Drag it to share the rows between the editor and the bottom panel.
+                    yield PaneSplitter(id="code-bottom-splitter")
                     yield self._bottom
+
+    @on(PaneSplitter.Moved, "#code-bottom-splitter")
+    def _bottom_splitter_moved(self, event: PaneSplitter.Moved) -> None:
+        event.stop()
+        bottom = self._bottom
+        editor = self.query_one("#source-editor-row")
+        if bottom is None or not bottom.size.height:
+            return
+        # Dragging up gives the bottom panel rows; the editor keeps MIN_EDITOR_ROWS.
+        limit = bottom.size.height + editor.size.height - MIN_EDITOR_ROWS
+        rows = bottom.size.height - event.rows
+        bottom.styles.height = max(MIN_BOTTOM_ROWS, min(rows, limit))
 
     def set_project(self, root: Path | None):
         root = Path(root).absolute() if root is not None else None
