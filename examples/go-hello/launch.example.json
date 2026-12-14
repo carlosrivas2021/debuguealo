@@ -10,6 +10,11 @@
       "name": "Hello beta",
       "workspaceFolder": "REPO/examples/go-hello/beta",
       "command": ["go", "run", "."]
+    },
+    {
+      "name": "Hello gamma",
+      "workspaceFolder": "REPO/examples/go-hello/gamma",
+      "command": ["go", "run", "."]
     }
   ]
 }
