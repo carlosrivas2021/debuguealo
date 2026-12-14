@@ -198,6 +198,7 @@ automatically.
 | `Shift+A` | Edit the AWS config and credentials files side by side in the built-in editor (also from Code). |
 | `C` | From the project tree, show `/bin/sh` for the selected running container in the logs area. |
 | `T` | With the project tree focused, open host Bash in the explicit local workspace or the selected central profile's validated working directory; with it open, hide or show it. |
+| `Alt+↑` / `Alt+↓` | Give host Bash one row more or less; dragging the `⇕` bar above it does the same. The panel above always keeps some rows. In Code, drag the `⇕` bar between the editor and the bottom panel to resize the shell and output. |
 | `D` | Close open logs and show details for the selected container. |
 | `Esc` | In the terminal, return focus to the current left table; otherwise close open logs, cancel a pending confirmation, or stop the selected Compose operation: on a container row, its service's run or a whole-project run, never another service's run; on a project row, every run of the project (Esc on another project names the project to select). Different services of one project recreate at the same time; a whole-project run or the same service again waits for the running one. |
 | `Ctrl+O` | Edit the central (or explicitly selected local) `launch.json` in the built-in editor. |

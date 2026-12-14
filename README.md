@@ -79,6 +79,7 @@ Debugging Go also needs [Delve](https://github.com/carlosrivas2021/debuguealo/bl
 | `Shift+A` | Edit the AWS config and credentials files side by side |
 | `Ctrl+L` | Open logs (`D` or `Esc` closes them, `Ctrl+R` reconnects) |
 | `C` / `T` | Open the container shell / host Bash (`T` again hides or shows it) |
+| `Alt+↑` / `Alt+↓` | Give host Bash more or fewer rows (or drag the `⇕` bar above it; in Code, the bar above the shell) |
 | `Shift+PgUp` / `Shift+PgDn` or the mouse wheel | Scroll back through a terminal's output (any key returns) |
 | `Space` | Collapse or expand a group |
 
