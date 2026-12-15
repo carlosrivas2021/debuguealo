@@ -19,12 +19,16 @@ SOURCE_COLORS = (
 )
 
 
+def source_project(source: str) -> str:
+    return source.partition("/")[0]
+
+
 def source_style(source: str) -> Style:
     """The label color of a source, fixed by its project (the part before "/").
 
     CRC32, unlike hash(), gives the same color in every session.
     """
-    project = source.partition("/")[0]
+    project = source_project(source)
     return Style(color=SOURCE_COLORS[zlib.crc32(project.encode()) % len(SOURCE_COLORS)], bold=True)
 
 
@@ -110,6 +114,41 @@ class LogTable(DataTable):
         return style
 
 
+class ProjectToggle(Static, can_focus=True):
+    """A project in a merged view: a click, Enter or Space shows or hides its lines."""
+
+    BINDINGS = [
+        Binding("enter,space", "toggle", "Show/hide project", show=False),
+    ]
+
+    class Toggled(Message):
+        def __init__(self, toggle: "ProjectToggle"):
+            super().__init__()
+            self.toggle = toggle
+
+        @property
+        def control(self) -> "ProjectToggle":
+            return self.toggle
+
+    def __init__(self, project: str, *, shown: bool):
+        super().__init__()
+        self.project = project
+        self.shown = shown
+
+    def render(self) -> Text:
+        if self.shown:
+            return Text(f"● {self.project}", style=source_style(self.project))
+        return Text(f"○ {self.project}", style="dim strike")
+
+    def action_toggle(self) -> None:
+        self.shown = not self.shown
+        self.refresh()
+        self.post_message(self.Toggled(self))
+
+    def on_click(self) -> None:
+        self.action_toggle()
+
+
 class LogViewer(Vertical):
     """Bounded ingestion independent of rendering, visual pause and text controls."""
 
@@ -121,6 +160,9 @@ class LogViewer(Vertical):
     LogViewer Button { width: 1fr; min-width: 8; }
     LogViewer DataTable { height: 1fr; }
     LogViewer .log-status { height: 1; color: $text-muted; }
+    LogViewer #log-projects { display: none; height: 1; }
+    LogViewer ProjectToggle { width: auto; margin: 0 2 0 0; }
+    LogViewer ProjectToggle:focus { background: $block-cursor-background; }
     """
     BINDINGS = [
         Binding("ctrl+space", "toggle_pause", "Pause logs"),
@@ -141,6 +183,9 @@ class LogViewer(Vertical):
         self.auto_scroll = True
         self.wrap = False
         self._dirty = False
+        # Projects hidden in merged views; kept for the session, so reopening keeps them off.
+        self.hidden_projects: set[str] = set()
+        self._projects: tuple[str, ...] = ()
 
     def compose(self) -> ComposeResult:
         with Horizontal(classes="log-controls"):
@@ -158,6 +203,7 @@ class LogViewer(Vertical):
                 allow_blank=False,
                 id="severity-logs",
             )
+        yield Horizontal(classes="log-controls", id="log-projects")
         yield LogTable(id="log-entries", cursor_type="row", zebra_stripes=True)
         with Horizontal(classes="log-controls"):
             yield Button("Pause", id="pause-logs")
@@ -189,6 +235,31 @@ class LogViewer(Vertical):
         message.auto_width = False
         message.width = max(10, room - padding)
 
+    def show_projects(self, projects: tuple[str, ...]) -> None:
+        """The projects of a merged view, each with a toggle; none hides the bar."""
+        bar = self.query_one("#log-projects", Horizontal)
+        bar.display = bool(projects)
+        if projects == self._projects:
+            return
+        self._projects = projects
+        bar.remove_children()
+        bar.mount_all(
+            ProjectToggle(project, shown=project not in self.hidden_projects)
+            for project in projects
+        )
+
+    @on(ProjectToggle.Toggled)
+    def project_toggled(self, event: ProjectToggle.Toggled) -> None:
+        if event.toggle.shown:
+            self.hidden_projects.discard(event.toggle.project)
+        else:
+            self.hidden_projects.add(event.toggle.project)
+        self._dirty = True
+        self.flush()
+
+    def _hidden(self, entry: LogEntry) -> bool:
+        return entry.source is not None and source_project(entry.source) in self.hidden_projects
+
     def append(self, entry: LogEntry) -> None:
         self.buffer.append(entry)
         self._dirty = True
@@ -200,9 +271,12 @@ class LogViewer(Vertical):
             return
         # Preserve the user's viewport when auto-scroll is off.
         row, scroll_y = table.cursor_row, table.scroll_y
-        self.visible_entries = self.buffer.entries(
-            text=self.query_one("#filter-logs", Input).value,
-            severity=str(self.query_one(Select).value),
+        self.visible_entries = tuple(
+            entry for entry in self.buffer.entries(
+                text=self.query_one("#filter-logs", Input).value,
+                severity=str(self.query_one(Select).value),
+            )
+            if not self._hidden(entry)
         )
         query = self.query_one("#search-logs", Input).value.casefold()
         table.clear()
@@ -242,6 +316,9 @@ class LogViewer(Vertical):
 
     def _update_status(self) -> None:
         status = f"{len(self.visible_entries)} shown / {len(self.buffer.entries())} retained"
+        hidden = len(self.hidden_projects.intersection(self._projects))
+        if hidden:
+            status += f" · {hidden} project{'' if hidden == 1 else 's'} hidden"
         if self._search_query():
             matches = self._match_rows()
             row = self.query_one(DataTable).cursor_row
