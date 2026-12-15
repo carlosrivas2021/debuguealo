@@ -181,6 +181,15 @@ keep moving the cursor by word.
 Ctrl+arrows to switch spaces by default. In the log filter and search fields they do nothing,
 so typing never moves focus away.
 
+**All logs**, the row pinned above the list (click it, or press `Shift+L`), streams every
+running container at once: Compose services and standalone containers. Each line starts with
+`[project/service]` (`[standalone/name]` for standalone containers) in a color fixed by its
+project, the same in every session. Containers that start or stop join or leave without
+restarting the others or clearing what is shown, and the log toolbar's filter, search and
+severity work as usual (the filter also matches the label, so `orders/` keeps one project).
+At most 32 containers stream at once; select a project for the rest. A list filter never
+hides the row, and `↓` or `Esc` returns to the list row you came from.
+
 Logs open only on request: `Ctrl+L` follows the selected container, or the combined
 logs of the project's active containers. `D` or `Esc` closes the logs and returns to the
 details, and selecting another row closes them too. Selecting a saved profile links log
@@ -202,6 +211,7 @@ automatically.
 | `Esc` | In the terminal, return focus to the current left table; otherwise close open logs, cancel a pending confirmation, or stop the selected Compose operation: on a container row, its service's run or a whole-project run, never another service's run; on a project row, every run of the project (Esc on another project names the project to select). Different services of one project recreate at the same time; a whole-project run or the same service again waits for the running one. |
 | `Ctrl+O` | Edit the central (or explicitly selected local) `launch.json` in the built-in editor. |
 | `Ctrl+L` | From outside a focused shell, open and focus logs for the current selection. |
+| `Shift+L` | Open **All logs** (the pinned row above the list); `↓` or `Esc` returns to the list. |
 | `Ctrl+T` | Switch between the Containers and Code areas. |
 | `Ctrl+R` | Retry the selected log stream after EOF or an error. |
 | `q` | Exit. |

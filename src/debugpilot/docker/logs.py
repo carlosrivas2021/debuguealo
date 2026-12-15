@@ -110,7 +110,10 @@ class LogBuffer:
         self.byte_size = 0
 
     def append(self, entry: LogEntry) -> None:
-        size = len(entry.text.encode()) + len(entry.timestamp or "") + len(entry.stream)
+        size = (
+            len(entry.text.encode()) + len(entry.timestamp or "") + len(entry.stream)
+            + len(entry.source or "")
+        )
         if size > self.max_bytes:
             return
         while self._entries and (
@@ -122,10 +125,12 @@ class LogBuffer:
         self.byte_size += size
 
     def entries(self, *, text: str = "", severity: str = "") -> tuple[LogEntry, ...]:
+        needle = text.casefold()
         return tuple(
             entry
             for entry, _ in self._entries
-            if text.casefold() in entry.text.casefold()
+            # A merged view's label counts too: "orders/" keeps that project's lines.
+            if (needle in entry.text.casefold() or needle in (entry.source or "").casefold())
             and (not severity or entry.severity == severity)
         )
 
