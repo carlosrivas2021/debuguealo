@@ -27,6 +27,7 @@ from debugpilot.tui.code_debug import CodeDebug
 from debugpilot.tui.code_terminal import CodeTerminal
 from debugpilot.tui.combined_output import MAX_LINES, CombinedOutput
 from debugpilot.tui.list_filter import ListFilter, matches
+from debugpilot.tui.output_search import OutputSearch, SearchInput, find_matches
 from debugpilot.tui.pane_splitter import PaneSplitter
 from debugpilot.tui.project_finder import FILES, TEXT, ProjectFinder
 from debugpilot.tui.selectable_log import SelectableRichLog
@@ -82,8 +83,6 @@ class CodeWorkspace(Vertical):
         # Same key as the host terminal in Containers; text fields still type an "o".
         Binding("o", "app.toggle_code_terminal", "Output"),
         Binding("a", "toggle_all_output", "All output"),
-        # The filter of All output; a letter-free key, so it also works from a text field
-        Binding("ctrl+f", "filter_all_output", "Filter output"),
         # Same key as stopping a container in Containers.
         Binding("s", "stop_run", "Stop"),
         # Same key as Recreate in Containers, which Code disables. A live profile
@@ -104,6 +103,8 @@ class CodeWorkspace(Vertical):
         Binding("f", "find_text", "Find text"),
         Binding("F,shift+f", "find_file", "Find file"),
         Binding("slash", "filter_profiles", "Filter"),
+        # Text in the run or debug output; the shell keeps Ctrl+F for its own programs.
+        Binding("ctrl+f", "search_output", "Search output"),
         Binding("escape", "clear_profiles_filter", show=False),
         # Move the boundary between profiles and files, like dragging the splitter.
         Binding("alt+up", "resize_profiles(-1)", show=False),
@@ -190,9 +191,15 @@ class CodeWorkspace(Vertical):
         # The debug panel is built first so it can sit beside the editor inside the browser.
         self._debug = CodeDebug(None, self._state, self._debug_finished, self.combined)
         self._debug.border_title = "Debug"
+        # Ctrl+F searches the output shown below it: the run terminal or the debug output.
+        self._search = OutputSearch(id="code-search")
+        self._search.display = False
+        self._search_target = None
+        self._search_matches: list[tuple[int, int, int]] = []
+        self._search_index = -1
         self._bottom = Vertical(
             PaneSplitter(id="code-bottom-splitter"),
-            self._pane, self._debug.output, self._all_pane, self._debug.console,
+            self._search, self._pane, self._debug.output, self._all_pane, self._debug.console,
             self._debug.input, id="code-bottom")
         self._browser = SourceBrowser(
             sidebar_header=profiles, editor_side=self._debug, bottom=self._bottom
@@ -234,12 +241,6 @@ class CodeWorkspace(Vertical):
             self._show_bottom()
             self._redraw_all_output()
         self._apply_view(self._highlighted_profile())
-
-    def action_filter_all_output(self) -> None:
-        """Ctrl+F opens All output when it is hidden and goes to its filter field."""
-        if not self._all_pane.display:
-            self.action_toggle_all_output()
-        self._filter.focus()
 
     def _redraw_all_output(self) -> None:
         self._all_output.redraw()
@@ -444,6 +445,8 @@ class CodeWorkspace(Vertical):
             self._debug.output.display = False
             self._pane.display = False
         self._debug.sync_input()
+        if self._search.display and not self._search_target_shown(self._search_target):
+            self._close_search(focus=False)
         return view
 
     async def action_toggle_shell(self) -> None:
@@ -610,6 +613,89 @@ class CodeWorkspace(Vertical):
             return None
         table = tables.first()
         return self._profiles.get(table.ordered_rows[table.cursor_row].key.value)
+
+    def _search_target_shown(self, target) -> bool:
+        return target is not None and target.display and self._bottom.display
+
+    def _visible_output(self):
+        """The output Ctrl+F searches: the run terminal or the debug output on view."""
+        if self._pane.display and self._pane.selected_context is not None:
+            return self._pane
+        output = self._debug.output
+        if output.display and output.lines:
+            return output
+        return None
+
+    def action_search_output(self) -> None:
+        if self._all_pane.display and self._bottom.display:
+            self._filter.focus()
+            return
+        target = self._visible_output()
+        if target is None:
+            self.app.notify("No output to search yet.", timeout=3)
+            return
+        if self._search_target is not None and self._search_target is not target:
+            self._search_target.show_match(None)
+        self._search_target = target
+        self._search.display = True
+        search = self.query_one("#code-search-input", SearchInput)
+        search.focus()
+        self._run_search(search.value)
+
+    @on(CodeTerminal.SearchRequested)
+    def _terminal_search(self, event) -> None:
+        event.stop()
+        self.action_search_output()
+
+    @on(Input.Changed, "#code-search-input")
+    def _search_changed(self, event) -> None:
+        event.stop()
+        self._run_search(event.value)
+
+    def _run_search(self, query: str) -> None:
+        target = self._search_target
+        if target is None:
+            return
+        self._search_matches = find_matches(target.search_lines(), query)
+        # The most recent match first, as output is read from the bottom.
+        self._search_index = len(self._search_matches) - 1
+        self._show_search_match()
+
+    @on(SearchInput.Step)
+    def _search_step(self, event) -> None:
+        event.stop()
+        if self._search_matches:
+            count = len(self._search_matches)
+            self._search_index = (self._search_index + event.direction) % count
+            self._show_search_match()
+
+    def _show_search_match(self) -> None:
+        if self._search_target is None:
+            return
+        query = self.query_one("#code-search-input", SearchInput).value
+        if not self._search_matches:
+            self._search_target.show_match(None)
+            self._search.show_status("No matches" if query else "")
+            return
+        self._search_target.show_match(self._search_matches[self._search_index])
+        self._search.show_status(f"{self._search_index + 1} of {len(self._search_matches)}")
+
+    @on(SearchInput.Close)
+    def _search_closed(self, event) -> None:
+        event.stop()
+        self._close_search(focus=True)
+
+    def _close_search(self, *, focus: bool) -> None:
+        target = self._search_target
+        self._search.display = False
+        self._search_target, self._search_matches, self._search_index = None, [], -1
+        if target is not None:
+            target.show_match(None)
+            if focus and target.focusable and target.display:
+                target.focus()
+                return
+        if focus:
+            self.query_one("#code-projects", DataTable).focus()
 
     def action_find_text(self) -> None:
         self._find_in_project(TEXT)
