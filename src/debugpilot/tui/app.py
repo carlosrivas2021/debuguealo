@@ -1369,6 +1369,7 @@ class DebugPilotApp(App):
                 item, generation = self.selected_container, self._generation
                 viewer = self.query_one(LogViewer)
                 viewer.action_clear_logs()
+                viewer.show_projects(())
                 self._restore_compose_output()
                 if self._selection_key == ALL_LOGS_KEY and self._logs_requested:
                     self._stream_task = asyncio.create_task(self._consume_all(generation))
@@ -1455,6 +1456,9 @@ class DebugPilotApp(App):
                         streams[key] = asyncio.create_task(
                             self._consume(item, generation, label=_all_logs_label(item))
                         )
+                self.query_one(LogViewer).show_projects(tuple(dict.fromkeys(
+                    _all_logs_label(item).partition("/")[0] for item in wanted.values()
+                )))
                 status = f"All logs · {len(wanted)} running containers"
                 if len(running) > len(wanted):
                     status += f" · showing {len(wanted)} of {len(running)}; select a project"

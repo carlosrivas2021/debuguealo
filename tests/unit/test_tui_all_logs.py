@@ -163,3 +163,56 @@ async def test_esc_returns_to_the_list_row_like_down():
         await pilot.press("escape")
         await until(pilot, lambda: app.selected_project == "orders")
         assert app.query_one("#launch-profiles", DataTable).has_focus
+
+
+def project_toggles(app):
+    from debugpilot.tui.log_viewer import ProjectToggle
+
+    return {toggle.project: toggle for toggle in app.query(ProjectToggle)}
+
+
+def visible_sources(app):
+    viewer = app.query_one(LogViewer)
+    viewer._dirty = True
+    viewer.flush()
+    return {entry.source for entry in viewer.visible_entries}
+
+
+async def test_hiding_a_noisy_project_keeps_the_others_streaming():
+    docker = LoggingDocker()
+    app = make_app(docker)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await open_all_logs(app, pilot)
+        await until(pilot, lambda: sources(app) == RUNNING)
+        await until(pilot, lambda: set(project_toggles(app)) == {
+            "catalog", "gateway", "orders", "standalone"})
+        assert app.query_one("#log-projects").display
+        # One touch hides it; its lines are still retained and its stream stays open.
+        await pilot.click(project_toggles(app)["orders"])
+        await pilot.pause()
+        assert visible_sources(app) == RUNNING - {"orders/api", "orders/worker"}
+        assert sources(app) == RUNNING and docker.closed == []
+        assert "1 project hidden" in str(app.query_one(".log-status").render())
+        # The keyboard toggles it back.
+        project_toggles(app)["orders"].focus()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert visible_sources(app) == RUNNING
+
+
+async def test_a_hidden_project_stays_hidden_when_all_logs_opens_again():
+    docker = LoggingDocker()
+    app = make_app(docker)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await open_all_logs(app, pilot)
+        await until(pilot, lambda: "gateway" in project_toggles(app))
+        await pilot.click(project_toggles(app)["gateway"])
+        await pilot.pause()
+        # Other views have no projects bar; Esc leaves even with a toggle focused.
+        await pilot.press("escape")
+        await until(pilot, lambda: app._selection_key != ALL)
+        await until(pilot, lambda: not app.query_one("#log-projects").display)
+        await pilot.press("L")
+        await until(pilot, lambda: sources(app) == RUNNING)
+        assert not project_toggles(app)["gateway"].shown
+        assert visible_sources(app) == RUNNING - {"gateway/api", "gateway/worker"}
