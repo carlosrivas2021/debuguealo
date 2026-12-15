@@ -11,7 +11,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.message import Message
-from textual.widgets import Button, DataTable, Input, RichLog, Static
+from textual.widgets import Button, DataTable, Input, Static
 
 from debugpilot.core.exceptions import ConfigurationError
 from debugpilot.debugger import (
@@ -30,6 +30,7 @@ from debugpilot.storage.exception_modes import (
     ExceptionModeStore,
 )
 from debugpilot.storage.watches import MAX_WATCHES_PER_ROOT, WatchStore, watch_expression
+from debugpilot.tui.output_search import SearchableLog
 from debugpilot.tui.theme import theme_style
 
 MAX_WATCH_VALUE = 200
@@ -466,7 +467,9 @@ class CodeDebug(Vertical):
         # (context, generation, pause, variable) while a variable's value is edited.
         self._editing = None
         # Owned here but placed by the host (at the bottom, like the run terminal).
-        self.output = RichLog(id='code-debug-output', max_lines=2000, markup=False, wrap=True)
+        # Ctrl+F in Code searches it, as it does the run terminal.
+        self.output = SearchableLog(
+            id='code-debug-output', max_lines=2000, markup=False, wrap=True)
         self.output.border_title = 'Debug output'
         self.output.display = False
         self.input = ProgramInput(self._send_input, self._end_input)

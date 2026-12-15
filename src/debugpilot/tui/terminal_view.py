@@ -16,6 +16,7 @@ from textual.widget import Widget
 
 from debugpilot.core.models import ContainerInfo
 from debugpilot.terminal import TerminalSession
+from debugpilot.tui.output_search import MATCH_STYLE
 
 SCREEN_ROWS = 200
 SCREEN_COLUMNS = 500
@@ -122,6 +123,8 @@ class TerminalPane(Widget):
         self._screen = ScrollbackScreen(80, 24)
         # Lines scrolled back from the bottom; 0 follows the output.
         self._scroll = 0
+        # A search match as (line, start, end); line counts scrollback, then screen rows.
+        self._match: tuple[int, int, int] | None = None
         self._stream = pyte.Stream(self._screen)
         # Textual owns MessagePump._closed; session state must not stop its event loop.
         self._session_closed = True
@@ -281,6 +284,45 @@ class TerminalPane(Widget):
         # The first row holds the "lines back" notice, so it covers no text.
         return [None, *lines[max(0, end - (rows - 1)):end]], None
 
+    def _all_lines(self) -> list:
+        screen = self._screen
+        rows = (screen.buffer[y] for y in range(screen.lines))
+        return [*getattr(screen, "scrollback", ()), *rows]
+
+    def search_lines(self) -> list[str]:
+        """The scrollback and the screen as text, oldest first, for searching."""
+        columns = self._screen.columns
+        return ["".join(line[x].data for x in range(columns)).rstrip()
+                for line in self._all_lines()]
+
+    def show_match(self, match: tuple[int, int, int] | None) -> None:
+        """Mark a search match and scroll it into view; None returns to the live output."""
+        self._match = match
+        if match is None:
+            self.scroll_back(-self._scroll)
+            self.refresh()
+            return
+        rows = self._screen_size()[0]
+        total = len(self._all_lines())
+        history = len(getattr(self._screen, "scrollback", ()))
+        if match[0] >= history:
+            scroll = 0  # On the live screen already.
+        else:
+            # Center it under the "lines back" notice row.
+            end = min(total, match[0] + max(1, (rows - 1) // 2) + 1)
+            scroll = total - end
+        self.scroll_back(scroll - self._scroll)
+        self.refresh()
+
+    def _visible_index(self, y: int) -> int:
+        """The line index (as search_lines counts) shown on row ``y``."""
+        history = len(getattr(self._screen, "scrollback", ()))
+        if not self._scroll:
+            return history + y
+        rows = self._screen_size()[0]
+        end = history + self._screen.lines - self._scroll
+        return max(0, end - (rows - 1)) + y - 1
+
     def render(self) -> Text:
         # Selecting text re-renders on every mouse move, so this must stay cheap: append
         # each run of equally styled cells once, with a cached Style, not one per cell.
@@ -299,6 +341,11 @@ class TerminalPane(Widget):
             if y >= len(lines) or lines[y] is None:
                 continue
             line = lines[y]
+            match = self._match
+            marked = (
+                (match[1], match[2])
+                if match is not None and match[0] == self._visible_index(y) else (0, 0)
+            )
             run: list[str] = []
             run_key = None
             for x in range(columns):
@@ -306,15 +353,20 @@ class TerminalPane(Widget):
                 key = (
                     cell.fg, cell.bg, cell.bold, cell.italics, cell.underscore,
                     cell.strikethrough, cell.reverse or (y == cursor_y and x == cursor.x),
+                    marked[0] <= x < marked[1],
                 )
                 if key != run_key:
                     if run:
-                        output.append("".join(run), style=self._style(run_key))
+                        output.append("".join(run), style=self._run_style(run_key))
                     run, run_key = [], key
                 run.append(cell.data)
             if run:
-                output.append("".join(run), style=self._style(run_key))
+                output.append("".join(run), style=self._run_style(run_key))
         return output
+
+    def _run_style(self, key: tuple) -> Style:
+        # The last flag says the cells belong to a search match.
+        return MATCH_STYLE if key[-1] else self._style(key[:-1])
 
     def scroll_back(self, lines: int) -> None:
         """Move the view up (positive) or down (negative) through the scrollback."""
