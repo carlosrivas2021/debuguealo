@@ -24,6 +24,7 @@ from debugpilot.docker.diagnostics import default_endpoint
 from debugpilot.storage.compose_projects import ComposeProjectStore
 from debugpilot.storage.launch_profiles import LaunchProfile, LaunchProfileStore, profile_services
 from debugpilot.storage.ui_theme import ThemeStore
+from debugpilot.tui.all_logs_row import AllLogsRow
 from debugpilot.tui.code_workspace import CodeWorkspace
 from debugpilot.tui.compose_output import ProjectOutputBuffers
 from debugpilot.tui.container_details import ContainerDetails, ProjectOverview, published_ports
@@ -57,6 +58,19 @@ def _plan_scope(plan) -> str:
     if isinstance(services, tuple) and services:
         return ", ".join(services)
     return "all services"
+
+
+# The pinned first row of the Containers list: every running container's logs together.
+ALL_LOGS_KEY = "all-logs:"
+# Each stream is a Docker worker; past this many, a project selection shows the rest.
+MAX_ALL_LOG_STREAMS = 32
+
+
+def _all_logs_label(item: ContainerInfo) -> str:
+    """The colored label of a line in All logs: project/service, or standalone/name."""
+    if item.compose_project:
+        return f"{item.compose_project}/{container_label(item)}"
+    return f"standalone/{item.name}"
 
 
 def _selection_signature(item: ContainerInfo | None) -> ContainerInfo | None:
@@ -103,6 +117,7 @@ class DebugPilotApp(App):
         Binding("ctrl+t", "toggle_area", "Containers/Code"),
         Binding("question_mark", "show_shortcuts", "Keys"),
         Binding("ctrl+l", "focus_logs", "Logs"),
+        Binding("L,shift+l", "show_all_logs", "All logs"),
         Binding("ctrl+r", "retry_logs", "Retry logs"),
         Binding("d", "show_container_details", "Details"),
         Binding("space", "toggle_project", "Expand/collapse"),
@@ -172,6 +187,10 @@ class DebugPilotApp(App):
         # A redraw at the real width is scheduled after the first layout.
         self._inventory_refit_pending = False
         self._selection_changed = asyncio.Event()
+        # The list row selected before All logs, for Down to return to.
+        self._all_logs_return: str | None = None
+        # Set on every inventory change; All logs adds and removes streams on it.
+        self._inventory_changed = asyncio.Event()
         # Logs stream only on request and close again when the selected row changes.
         self._logs_requested = False
         self._generation = 0
@@ -331,6 +350,8 @@ class DebugPilotApp(App):
                         yield Static("PROJECTS / CONTAINERS", id="launch-title", markup=False)
                         yield Checkbox("Show all", id="show-all")
                     yield ListFilter("#launch-profiles", id="containers-filter")
+                    # Pinned above the list: a filter or scrolling never hides it.
+                    yield AllLogsRow(id="all-logs")
                     yield DataTable(id="launch-profiles", cursor_type="row", zebra_stripes=True)
                     with Horizontal(id="profile-actions"):
                         yield Button("Play / Recreate", id="profile-recreate", disabled=True)
@@ -432,7 +453,9 @@ class DebugPilotApp(App):
             # Preserve the visible cursor in the active selection area, not merely
             # the last delivered selection event.
             key = self._selection_key or ""
-            if key.startswith(("profile:", "profile-child:")):
+            if key == ALL_LOGS_KEY:
+                pass  # The pinned row is not in the list; its cursor must not take over.
+            elif key.startswith(("profile:", "profile-child:")):
                 table = self.query_one("#launch-profiles", DataTable)
                 if table.row_count:
                     cursor_key = table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
@@ -692,6 +715,7 @@ class DebugPilotApp(App):
                 rows.append(row)
         unfiltered = rows
         rows = filter_rows(rows, query)
+
         if query:
             # Like self._rows, the lookups hold only shown rows, so a hidden selection is
             # never moved to or selected.
@@ -710,6 +734,11 @@ class DebugPilotApp(App):
                 table.call_after_refresh(table.scroll_to, y=scroll_y, animate=False)
         # A filter that matches nothing is not an empty inventory.
         empty = self._launch_loaded and not unfiltered and not self._launch_error
+        all_logs = self.query_one(AllLogsRow)
+        all_logs.display = not empty
+        all_logs.show_counts(
+            sum(item.state == "running" for item in self._inventory.values()), len(self._inventory)
+        )
         self.query_one("#empty-welcome").display = empty
         table.display = not empty
         # Retain compatibility action widgets for integrations/tests, but the
@@ -942,6 +971,7 @@ class DebugPilotApp(App):
         previous_key, previous_project = self._selection_key, self.selected_project
         previous_container = self.selected_container
         self._inventory = current
+        self._inventory_changed.set()
         owned_projects = {
             profile.project_name for profile in self._launch_profiles if profile.project_name
         }
@@ -960,6 +990,10 @@ class DebugPilotApp(App):
         self._rows = {row.key: row for row in all_rows}
         stopped_count = sum(item.state not in ACTIVE_STATES for item in inventory)
         self.query_one("#show-all", Checkbox).label = f"Show all ({stopped_count} stopped)"
+        if previous_key == ALL_LOGS_KEY:
+            # The pinned row stays selected; its streams follow the inventory on their own.
+            self._select(None, row_key=ALL_LOGS_KEY)
+            return
         launch_child = self._launch_child_rows.get(previous_key or "")
         if launch_child is None and (previous_key or "").startswith("profile-child:"):
             owner_key = self._selected_profile_key
@@ -1090,6 +1124,43 @@ class DebugPilotApp(App):
                     )
                     self._select(row.container, project=row.project, row_key=row.key)
 
+    def _select_all_logs(self) -> None:
+        """The pinned row: open every running container's logs, with no project selected."""
+        if self._pending_profile is not None:
+            self._dismiss_inline_compose()
+            self.notify("Profile selection changed; preview the action again.", severity="warning")
+        if self._selection_key != ALL_LOGS_KEY:
+            self._selection_revision += 1
+            # Down returns here, even if a refresh rebuilt the list meanwhile.
+            self._all_logs_return = self._selection_key
+        self._initial_inventory_selection_complete = True
+        self._selected_profile = None
+        self._selected_profile_key = None
+        self._selected_profile_name = None
+        self._select(None, row_key=ALL_LOGS_KEY)
+        if not self._logs_requested:
+            # Its only view is the logs, so it opens them without Ctrl+L.
+            self._set_logs_requested(True)
+
+    def action_show_all_logs(self) -> None:
+        row = self.query_one(AllLogsRow)
+        if row.display:
+            row.focus()
+            self._select_all_logs()
+
+    @on(AllLogsRow.Chosen)
+    def _all_logs_chosen(self) -> None:
+        self.query_one(AllLogsRow).focus()
+        self._select_all_logs()
+
+    @on(AllLogsRow.Left)
+    def _all_logs_left(self) -> None:
+        # Down goes back to the list and the row selected before All logs, if still there.
+        table = self.query_one("#launch-profiles", DataTable)
+        if self._all_logs_return in table.rows:
+            table.move_cursor(row=table.get_row_index(self._all_logs_return))
+        table.focus()  # Its focus event selects the row under the cursor.
+
     def _select_launch_child(self, key: str, profile: LaunchProfile, item: ContainerInfo) -> None:
         profile_key = self._launch_profile_key(profile, self._launch_profiles.index(profile))
         if self._pending_profile is not None and self._pending_profile_key != profile_key:
@@ -1130,6 +1201,10 @@ class DebugPilotApp(App):
         self.selected_project = item.compose_project if item is not None else project
         self._selection_key = row_key or (f"container:{item.id}" if item is not None else None)
         self._group_signature = tuple((member.id, member.state) for member in self._group_members())
+        all_logs = self._selection_key == ALL_LOGS_KEY
+        self.query_one(AllLogsRow).set_class(all_logs, "-active")
+        # The list's cursor would claim a selection that is not there.
+        self.query_one("#launch-profiles", DataTable).show_cursor = not all_logs
         empty_detail = (
             "No active containers. Enable Show all to inspect stopped containers."
             if self._inventory and not self._show_all
@@ -1295,6 +1370,9 @@ class DebugPilotApp(App):
                 viewer = self.query_one(LogViewer)
                 viewer.action_clear_logs()
                 self._restore_compose_output()
+                if self._selection_key == ALL_LOGS_KEY and self._logs_requested:
+                    self._stream_task = asyncio.create_task(self._consume_all(generation))
+                    continue
                 members = self._group_members()
                 if not self._logs_requested:
                     if item is None and members:
@@ -1354,8 +1432,47 @@ class DebugPilotApp(App):
 
         await asyncio.gather(*(consume(item) for item in members))
 
+    async def _consume_all(self, generation: int) -> None:
+        """Stream every running container, adding and removing streams as the inventory
+        changes; the others keep streaming and nothing already shown is cleared."""
+        streams: dict[str, asyncio.Task] = {}
+        try:
+            while self._generation == generation and not self._closing:
+                running = sorted(
+                    (item for item in self._inventory.values() if item.state == "running"),
+                    key=lambda item: (
+                        item.compose_project is None, item.compose_project or "",
+                        item.compose_service or item.name, item.name,
+                    ),
+                )
+                wanted = {item.id: item for item in running[:MAX_ALL_LOG_STREAMS]}
+                for gone in [key for key in streams if key not in wanted]:
+                    streams.pop(gone).cancel()
+                for key, item in wanted.items():
+                    # A stream that ended stays ended until its container stops and starts
+                    # again, so a failing one is not retried on every refresh.
+                    if key not in streams:
+                        streams[key] = asyncio.create_task(
+                            self._consume(item, generation, label=_all_logs_label(item))
+                        )
+                status = f"All logs · {len(wanted)} running containers"
+                if len(running) > len(wanted):
+                    status += f" · showing {len(wanted)} of {len(running)}; select a project"
+                self.query_one("#log-state", Static).update(status)
+                self._inventory_changed.clear()
+                await self._inventory_changed.wait()
+        finally:
+            for task in streams.values():
+                task.cancel()
+            await asyncio.gather(*streams.values(), return_exceptions=True)
+
     async def _consume(
-        self, item: ContainerInfo, generation: int, *, source: str | None = None
+        self,
+        item: ContainerInfo,
+        generation: int,
+        *,
+        source: str | None = None,
+        label: str | None = None,
     ) -> str:
         try:
             async with aclosing(
@@ -1365,7 +1482,10 @@ class DebugPilotApp(App):
             ) as entries:
                 async for entry in entries:
                     if self._generation == generation and not self._closing:
-                        if source is not None:
+                        if label is not None:
+                            # Kept apart from the text, so the viewer can color it.
+                            entry = entry.model_copy(update={"source": label})
+                        elif source is not None:
                             text = f"[{source}] {entry.text}"
                             entry = entry.model_copy(
                                 update={
@@ -1379,7 +1499,10 @@ class DebugPilotApp(App):
             message = f"Logs · {item.name} · {error} (Ctrl+R to retry)"
         except Exception:
             message = f"Logs · {item.name} · unable to read logs (Ctrl+R to retry)"
-        if source is None and self._generation == generation and not self._closing:
+        if (
+            source is None and label is None
+            and self._generation == generation and not self._closing
+        ):
             self.query_one("#log-state", Static).update(message)
         return message
 
@@ -1671,7 +1794,7 @@ class DebugPilotApp(App):
         self._terminal_status("Terminal closed · C container shell · T host Bash")
 
     def action_retry_logs(self) -> None:
-        if self.selected_container or self.selected_project:
+        if self.selected_container or self.selected_project or self._selection_key == ALL_LOGS_KEY:
             self._select(
                 self.selected_container,
                 project=self.selected_project,
@@ -2789,7 +2912,8 @@ class DebugPilotApp(App):
         ):
             return False
         if self.is_mounted and self.query_one(CodeWorkspace).display and action in {
-            "focus_logs", "retry_logs", "show_container_details", "toggle_compose_output",
+            "focus_logs", "retry_logs", "show_all_logs", "show_container_details",
+            "toggle_compose_output",
             "toggle_project", "open_container_terminal", "open_host_terminal",
             "recreate_selected", "build_selected", "stop_selected", "cancel_compose",
             "compose", "start_project", "restart_selected", "rebuild_selected",

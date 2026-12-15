@@ -1,4 +1,5 @@
 import re
+import zlib
 
 from rich.style import Style
 from rich.text import Text
@@ -12,10 +13,25 @@ from textual.widgets import Button, DataTable, Input, Select, Static
 from debugpilot.core.models import LogEntry
 from debugpilot.docker.logs import LogBuffer
 
+# Label colors for merged views; readable on dark and light themes.
+SOURCE_COLORS = (
+    "#60a5fa", "#f472b6", "#34d399", "#fbbf24", "#a78bfa", "#f87171", "#22d3ee", "#fb923c",
+)
+
+
+def source_style(source: str) -> Style:
+    """The label color of a source, fixed by its project (the part before "/").
+
+    CRC32, unlike hash(), gives the same color in every session.
+    """
+    project = source.partition("/")[0]
+    return Style(color=SOURCE_COLORS[zlib.crc32(project.encode()) % len(SOURCE_COLORS)], bold=True)
+
 
 def entry_line(entry: LogEntry) -> str:
-    """One log entry as copied text: time, stream and the original message."""
-    return f"{entry.timestamp or '-'} [{entry.stream}] {entry.text}"
+    """One log entry as copied text: time, stream, source label and the original message."""
+    label = f"[{entry.source}] " if entry.source else ""
+    return f"{entry.timestamp or '-'} [{entry.stream}] {label}{entry.text}"
 
 
 class LogTable(DataTable):
@@ -193,6 +209,8 @@ class LogViewer(Vertical):
         self._fit_message_column(table)
         for entry in self.visible_entries:
             text = Text(entry.text.replace("\r", " ").replace("\n", " ↵ "))
+            if entry.source:
+                text = Text.assemble((f"[{entry.source}] ", source_style(entry.source)), text)
             if query:
                 text.highlight_regex(re.compile(re.escape(query), re.IGNORECASE), "bold reverse")
             if entry.truncated:
@@ -218,7 +236,8 @@ class LogViewer(Vertical):
         if not query:
             return []
         return [
-            row for row, entry in enumerate(self.visible_entries) if query in entry.text.casefold()
+            row for row, entry in enumerate(self.visible_entries)
+            if query in entry.text.casefold() or query in (entry.source or "").casefold()
         ]
 
     def _update_status(self) -> None:
