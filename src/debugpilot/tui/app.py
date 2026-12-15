@@ -2853,6 +2853,10 @@ class DebugPilotApp(App):
         elif self._credential_busy():
             self._credential_task.cancel()
         else:
+            if self._selection_key == ALL_LOGS_KEY:
+                # Like Down: back to the list row selected before All logs.
+                self._all_logs_left()
+                return
             if self._logs_requested and not self.query_one("#container-shell").display:
                 # Esc closes on-demand logs and returns to the details view.
                 self._set_logs_requested(False)

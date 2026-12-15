@@ -144,3 +144,22 @@ async def test_resizing_keeps_all_logs_selected():
         await pilot.pause(0.3)
         assert app._selection_key == ALL and app.selected_project is None
         assert docker.closed == []
+
+
+async def test_esc_returns_to_the_list_row_like_down():
+    docker = LoggingDocker()
+    app = make_app(docker)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: ready(app))
+        select_key(app, "project:orders")
+        await until(pilot, lambda: app.selected_project == "orders")
+        await pilot.press("L")
+        await until(pilot, lambda: app._selection_key == ALL)
+        # A rebuilt list can leave its hidden cursor on another row.
+        table = app.query_one("#launch-profiles", DataTable)
+        with table.prevent(DataTable.RowHighlighted):
+            table.move_cursor(row=0)
+        assert table.ordered_rows[0].key.value != "project:orders"
+        await pilot.press("escape")
+        await until(pilot, lambda: app.selected_project == "orders")
+        assert app.query_one("#launch-profiles", DataTable).has_focus
