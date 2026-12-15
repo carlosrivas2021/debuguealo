@@ -94,6 +94,13 @@ at its top:
   start with the text come first, then names that contain it, then paths that contain it, then
   paths that have its letters in order (`omod` finds `orders/models.py`).
 
+**Ctrl+F** searches the output instead: the run terminal (with its scrollback) or the debug
+output, whichever is shown. A bar opens above it; typing jumps to the most recent match,
+ignoring case, and marks it. **Enter** or **↑** goes to an older match, **↓** to a newer one,
+and the bar says which (`2 of 5`). **Esc** closes it and returns to the live output. It works
+from the list or from the terminal itself; the shell (**T**) keeps Ctrl+F for its own
+programs, such as `less` or `vim`.
+
 **↑**/**↓** move through the list while you type, **Enter** opens the file (at the line, for a
 text match) and puts the cursor in it, and **Escape** closes the list. The file tree opens the
 file's folders and marks it, as it does for any file opened in Code. Neither search follows

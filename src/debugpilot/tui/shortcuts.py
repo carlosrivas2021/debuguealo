@@ -88,6 +88,8 @@ SECTIONS: dict[str, tuple[tuple[str, tuple[Shortcut, ...]], ...]] = {
             Shortcut("T", "Open a shell at the project's root, or go back", ("t",)),
             Shortcut("P", "Go to the running program's input (Esc returns)", ("p",)),
             Shortcut("Shift+PgUp / PgDn", "Scroll the terminal back / forward (or the wheel)"),
+            Shortcut("Ctrl+F", "Search the run or debug output; Enter/↑ older, ↓ newer, Esc closes",
+                     ("ctrl+f",)),
         )),
         ("Stepping", (
             Shortcut("F10", "Step over", ("f10",)),
