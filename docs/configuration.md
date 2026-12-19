@@ -18,7 +18,7 @@ Default `config.toml` locations are provided by Platformdirs:
 event_queue_size = 256
 docker_timeout_seconds = 3
 compose_timeout_seconds = 3600
-# Host terminal shell (T in Containers and Code): "bash" (default) or "zsh".
+# Host terminal shell (T in Containers and Code): "bash" or "zsh"; unset follows $SHELL.
 shell = "zsh"
 # Windows default; Docker Desktop may use dockerDesktopLinuxEngine instead.
 docker_endpoint = "npipe:////./pipe/docker_engine"
@@ -41,6 +41,8 @@ dashboard, including builds; use **Stop CLI** to cancel one earlier.
 
 `shell` picks the host terminal opened with **T** in Containers and Code: `bash` or `zsh`,
 by name on `PATH` or by absolute path (for example `/bin/zsh`); other shells are an error.
+Without `shell`, your login shell (`$SHELL`) decides: zsh when it is zsh and can run, Bash
+otherwise. On Windows the default stays Bash.
 Bash starts clean, without your profile or `.bashrc`, as before. zsh runs your own startup
 files (`.zshenv` and `.zshrc`, honoring `ZDOTDIR`), so your prompt, aliases and plugins
 work; debugealo only adds a `precmd` hook that reports the folder after `cd`.

@@ -20,7 +20,7 @@ class Settings(BaseModel):
     docker_endpoint: str | None = Field(default=None, max_length=4096)
     # Building several images from a clean cache can take well over ten minutes.
     compose_timeout_seconds: int = Field(default=3600, ge=60, le=3600)
-    # The host terminal's shell (T in Containers and Code); Bash when unset.
+    # The host terminal's shell (T in Containers and Code); unset follows $SHELL (zsh or Bash).
     shell: str | None = Field(default=None, max_length=4096)
 
     @field_validator("shell")

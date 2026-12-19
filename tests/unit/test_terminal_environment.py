@@ -25,6 +25,8 @@ def adapters(monkeypatch, tmp_path):
     monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
     monkeypatch.setattr(backend, "_windows_platform", lambda: control["windows"], raising=False)
     monkeypatch.setattr(backend.shutil, "which", lambda name: str(tmp_path / name))
+    # A developer's zsh login shell would otherwise replace the default Bash.
+    monkeypatch.setenv("SHELL", "/bin/bash")
 
     class Process:
         pid = 12345

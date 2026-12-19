@@ -60,10 +60,19 @@ async def test_zsh_runs_the_users_startup_files_and_reports_the_folder(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("shell", [None, "bash"])
-async def test_bash_stays_the_isolated_default(adapters, inherited, tmp_path, shell):  # noqa: F811
+@pytest.mark.parametrize(("shell", "login_shell"), [
+    (None, "/bin/bash"), (None, None), (None, "/usr/bin/fish"), ("bash", "/bin/zsh"),
+])
+async def test_bash_stays_the_isolated_default(
+    adapters, inherited, monkeypatch, tmp_path, shell, login_shell  # noqa: F811
+):
+    # Bash when $SHELL is bash, unset or another shell, and whenever config.toml says bash.
     control, calls, _temp_root = adapters
     control["windows"] = False
+    if login_shell is None:
+        monkeypatch.delenv("SHELL", raising=False)
+    else:
+        monkeypatch.setenv("SHELL", login_shell)
     session = TerminalSession(lambda text: None)
     try:
         await session.open_host(tmp_path, shell=shell)
@@ -107,3 +116,46 @@ async def test_t_in_code_opens_the_configured_shell(monkeypatch, tmp_path):
         await pilot.press("t")
         await until(pilot, lambda: made and hasattr(made[-1], "host"))
         assert made[-1].shell == "zsh"
+
+
+@pytest.mark.asyncio
+async def test_without_a_configured_shell_the_login_shell_zsh_is_used(
+    adapters, inherited, monkeypatch, tmp_path  # noqa: F811
+):
+    control, calls, _temp_root = adapters
+    control["windows"] = False
+    monkeypatch.setenv("SHELL", "/usr/local/bin/zsh")
+    session = TerminalSession(lambda text: None)
+    try:
+        await session.open_host(tmp_path)
+        _kind, argv, kwargs = calls[0]
+        assert argv[-2:] == ["/usr/local/bin/zsh", "-i"]
+        assert "DEBUGEALO_ZDOTDIR" in kwargs["env"]
+    finally:
+        await session.close_session()
+
+
+@pytest.mark.asyncio
+async def test_a_login_shell_that_is_gone_falls_back_to_bash(
+    adapters, inherited, monkeypatch, tmp_path  # noqa: F811
+):
+    control, calls, _temp_root = adapters
+    control["windows"] = False
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    monkeypatch.setattr(
+        backend.shutil, "which", lambda name: None if "zsh" in name else str(tmp_path / name)
+    )
+    session = TerminalSession(lambda text: None)
+    try:
+        await session.open_host(tmp_path)
+        _kind, argv, _kwargs = calls[0]
+        assert argv[-4:] == [str(tmp_path / "bash"), "--noprofile", "--norc", "-i"]
+    finally:
+        await session.close_session()
+
+
+def test_windows_keeps_bash_whatever_shell_says(adapters, monkeypatch):  # noqa: F811
+    control, _calls, _temp_root = adapters
+    control["windows"] = True
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    assert backend._host_argv(None)[0].endswith("bash.exe")

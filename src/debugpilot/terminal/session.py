@@ -82,7 +82,20 @@ def _zsh_startup(folder: Path) -> dict[str, str]:
     }
 
 
+def _login_shell() -> str | None:
+    """The user's $SHELL when it is zsh and can run; Bash covers every other case.
+
+    Windows keeps Bash: there $SHELL, when set, comes from Git Bash or MSYS.
+    """
+    value = os.environ.get("SHELL", "")
+    if _windows_platform() or not _is_zsh(value) or not PurePath(value).is_absolute():
+        return None
+    return value if shutil.which(value) else None
+
+
 def _host_argv(shell: str | None = None) -> list[str]:
+    if shell is None and (login := _login_shell()):
+        return [login, "-i"]
     name = shell or ("bash.exe" if _windows_platform() else "bash")
     executable = shutil.which(name)
     if not executable:
@@ -180,7 +193,7 @@ class TerminalSession:
         self, cwd: Path, rows: int = 24, columns: int = 80, shell: str | None = None
     ) -> None:
         argv = _host_argv(shell)
-        if _is_zsh(shell):
+        if _is_zsh(argv[0]):
             await self._open(
                 argv, cwd, _dimensions(rows, columns), dict(os.environ),
                 docker_config=False, startup=_zsh_startup,
