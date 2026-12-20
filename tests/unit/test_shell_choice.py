@@ -1,7 +1,6 @@
 """Ctrl+P → Shell: auto-detect the login shell, list the installed ones, remember the pick."""
 
 import json
-import os
 
 import pytest
 from test_tui_grouping import Docker, until
@@ -169,8 +168,6 @@ async def test_the_saved_choice_is_used_at_startup(tmp_path):
 
 
 async def test_without_a_choice_the_login_shell_is_used(tmp_path, monkeypatch):
-    if os.name == "nt":
-        pytest.skip("zsh is not on PATH on Windows")
     monkeypatch.setattr("debugpilot.storage.host_shell.shutil.which", found("zsh", "bash"))
     monkeypatch.setenv("SHELL", "/bin/zsh")
     app = make_app(tmp_path)

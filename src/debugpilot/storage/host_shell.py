@@ -20,14 +20,18 @@ SHELLS: tuple[str, ...] = get_args(HostShell)
 MAX_BYTES = 4096
 
 
-def installed_shells(which: Callable[[str], str | None] = shutil.which) -> list[str]:
+def installed_shells(which: Callable[[str], str | None] | None = None) -> list[str]:
+    if which is None:
+        which = shutil.which
     return [shell for shell in SHELLS if which(shell)]
 
 
 def login_shell(
-    env: Mapping[str, str] | None = None, which: Callable[[str], str | None] = shutil.which
+    env: Mapping[str, str] | None = None, which: Callable[[str], str | None] | None = None
 ) -> str:
     """The shell $SHELL names when it is supported and installed, else bash."""
+    if which is None:
+        which = shutil.which
     value = (os.environ if env is None else env).get("SHELL") or ""
     name = PurePosixPath(value.replace("\\", "/")).name.lower().removesuffix(".exe")
     return name if name in SHELLS and which(name) else "bash"
@@ -35,7 +39,7 @@ def login_shell(
 
 def effective_shell(
     choice: str | None, configured: str | None, env: Mapping[str, str] | None = None,
-    which: Callable[[str], str | None] = shutil.which,
+    which: Callable[[str], str | None] | None = None,
 ) -> str:
     selected = choice or configured or AUTO
     return login_shell(env, which) if selected == AUTO else selected
