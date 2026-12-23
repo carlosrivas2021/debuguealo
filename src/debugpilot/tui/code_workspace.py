@@ -99,6 +99,7 @@ class CodeWorkspace(Vertical):
         Binding("b", "switch_branch", "Branch"),
         # A shell at the root of the project in the file tree; T again goes back.
         Binding("t", "toggle_shell", "Shell"),
+        Binding("T,shift+t", "close_shell", "Close shell"),
         # A line by its text, or (Shift+F) a file by its name, in the project in the tree.
         Binding("f", "find_text", "Find text"),
         Binding("F,shift+f", "find_file", "Find file"),
@@ -149,6 +150,9 @@ class CodeWorkspace(Vertical):
         self._reconnect_button = Button("Reconnect", id="code-reconnect")
         self._reconnect_button.display = False
         self._stop_button = Button("Stop", id="code-stop", disabled=True)
+        self._shells_button = Button("", id="code-shells-close")
+        self._shells_button.tooltip = "Close open shell (Shift+T)"
+        self._shells_button.display = False
         self._run_state = Static(
             "Ready. Select a profile and press F5.", id="code-run-state", markup=False
         )
@@ -214,6 +218,7 @@ class CodeWorkspace(Vertical):
             yield self._stop_button
             yield Button("↻ Reload", id="code-reload")
             yield Button("All output", id="code-all-output-button")
+            yield self._shells_button
             yield self._run_state
             yield self._branch
         yield self._browser
@@ -491,6 +496,10 @@ class CodeWorkspace(Vertical):
             except TerminalUnavailable as error:
                 if not self._shutting_down:
                     self._state(f"Shell unavailable: {error}")
+            else:
+                if not self._shutting_down:
+                    self._sync_shells_indicator()
+                    self._refresh_footer()
 
         task = asyncio.create_task(open_shell())
         self._shell_openings.add(task)
@@ -546,6 +555,7 @@ class CodeWorkspace(Vertical):
             branch = current_branch(profile.root) if profile is not None else None
         self._branch.update(f"⎇ {branch}" if branch else "")
         self._branch.display = bool(branch)
+        self._sync_shells_indicator()
         self._refresh_status_icons()
         # R switches between Restart and Reload as the selection goes live or stops.
         self._refresh_footer()
@@ -904,6 +914,31 @@ class CodeWorkspace(Vertical):
         self._debug.start(profile)
         self._sync_controls()
 
+    def _active_shell_roots(self) -> list[Path]:
+        return [root for root, pane in self._shells.items() if pane.active]
+
+    def _sync_shells_indicator(self) -> None:
+        count = len(self._active_shell_roots())
+        self._shells_button.display = count > 0
+        if count > 0:
+            self._shells_button.label = f"Shells: {count}"
+            self._shells_button.refresh(layout=True)
+
+    @on(Button.Pressed, "#code-shells-close")
+    async def action_close_shell(self) -> None:
+        """Shift+T (or clicking Shells: N) closes the current project's shell, or any open one."""
+        if self._shutting_down:
+            return
+        active_roots = self._active_shell_roots()
+        if not active_roots:
+            return
+        root = self._browser.root_path
+        target = root if root in active_roots else active_roots[-1]
+        shell = self._shells[target]
+        await shell.close_session()
+        self._shell_exited(target, shell)
+        self.app.notify(f"Closed shell · {_display_path(target)}", timeout=2)
+
     def _shell_exited(self, root: Path, shell: TerminalPane) -> None:
         """`exit` hides the shell; the next T opens a new one in the same folder."""
         if self._shutting_down:
@@ -911,6 +946,8 @@ class CodeWorkspace(Vertical):
         had_focus = self.app.focused is shell
         self._ended_shells.add(root)
         self._apply_view(self._highlighted_profile())
+        self._sync_shells_indicator()
+        self._refresh_footer()
         if had_focus:
             self.query_one("#code-projects", DataTable).focus()
 
@@ -923,7 +960,7 @@ class CodeWorkspace(Vertical):
         if action in {
             "stop_run", "resize_profiles", "reload_profiles", "restart_run", "focus_prompt",
             "filter_profiles", "cycle_exceptions", "focus_console", "switch_branch",
-            "toggle_shell", "toggle_all_output",
+            "toggle_shell", "close_shell", "toggle_all_output",
             "find_text", "find_file",
         }:
             focused = self.app.focused
@@ -932,6 +969,8 @@ class CodeWorkspace(Vertical):
                 isinstance(focused, TerminalPane) and focused.active
             ):
                 return False
+        if action == "close_shell":
+            return bool(self._active_shell_roots())
         if action == "toggle_shell" and self._browser.root_path is None:
             return False  # No profile, so no project to open a shell in.
         if action == "switch_branch" and not self._branch.display:
