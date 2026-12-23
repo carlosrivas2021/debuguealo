@@ -1,5 +1,6 @@
 import re
 import zlib
+from collections.abc import Callable, Iterable
 
 from rich.style import Style
 from rich.text import Text
@@ -175,7 +176,14 @@ class LogViewer(Vertical):
         Binding("N", "previous_match", "Previous match", show=False),
     ]
 
-    def __init__(self, *, max_entries: int = 2000, max_bytes: int = 2 * 1024 * 1024):
+    def __init__(
+        self,
+        *,
+        max_entries: int = 2000,
+        max_bytes: int = 2 * 1024 * 1024,
+        initial_hidden_projects: Iterable[str] = (),
+        on_hidden_projects_changed: Callable[[tuple[str, ...]], None] | None = None,
+    ):
         super().__init__()
         self.buffer = LogBuffer(max_entries, max_bytes)
         self.visible_entries: tuple[LogEntry, ...] = ()
@@ -183,8 +191,9 @@ class LogViewer(Vertical):
         self.auto_scroll = True
         self.wrap = False
         self._dirty = False
-        # Projects hidden in merged views; kept for the session, so reopening keeps them off.
-        self.hidden_projects: set[str] = set()
+        # Projects hidden in merged views; restored across sessions when persisted.
+        self.hidden_projects: set[str] = set(initial_hidden_projects)
+        self._on_hidden_projects_changed = on_hidden_projects_changed
         self._projects: tuple[str, ...] = ()
 
     def compose(self) -> ComposeResult:
@@ -254,6 +263,8 @@ class LogViewer(Vertical):
             self.hidden_projects.discard(event.toggle.project)
         else:
             self.hidden_projects.add(event.toggle.project)
+        if self._on_hidden_projects_changed is not None:
+            self._on_hidden_projects_changed(tuple(sorted(self.hidden_projects)))
         self._dirty = True
         self.flush()
 
