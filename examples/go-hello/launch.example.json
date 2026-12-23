@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "configurations": [
+    {
+      "name": "Hello alpha",
+      "workspaceFolder": "REPO/examples/go-hello/alpha",
+      "command": ["go", "run", "."]
+    },
+    {
+      "name": "Hello beta",
+      "workspaceFolder": "REPO/examples/go-hello/beta",
+      "command": ["go", "run", "."]
+    },
+    {
+      "name": "Hello gamma",
+      "workspaceFolder": "REPO/examples/go-hello/gamma",
+      "command": ["go", "run", "."]
+    }
+  ]
+}

@@ -22,6 +22,7 @@ from debugpilot.core.models import ContainerInfo, ContainerStats, LogEntry, cpu_
 from debugpilot.docker.compose import ComposeError, ComposePlan, ComposeProject, ComposeUpOptions
 from debugpilot.docker.diagnostics import default_endpoint
 from debugpilot.storage.compose_projects import ComposeProjectStore
+from debugpilot.storage.host_shell import ShellStore, effective_shell, installed_shells, login_shell
 from debugpilot.storage.launch_profiles import LaunchProfile, LaunchProfileStore, profile_services
 from debugpilot.storage.ui_theme import ThemeStore
 from debugpilot.tui.all_logs_row import AllLogsRow
@@ -177,6 +178,12 @@ class DebugPilotApp(App):
             self._theme_error = f"Unknown saved theme {saved!r}; using {DEFAULT_THEME}."
             saved = None
         self.theme = saved or DEFAULT_THEME
+        self._shell_store = ShellStore()
+        self._shell_error: str | None = None
+        try:
+            self._shell_choice = self._shell_store.load()
+        except ConfigurationError as error:
+            self._shell_choice, self._shell_error = None, str(error)
         self.refresh_interval = max(0.05, refresh_interval)
         self._inventory_failures = 0
         self.selected_container: ContainerInfo | None = None
@@ -282,7 +289,7 @@ class DebugPilotApp(App):
             yield Button("Open code launch.json", id="open-code-launch")
         with Vertical(id="container-area"):
             yield from self._compose_containers()
-        code = CodeWorkspace()
+        code = CodeWorkspace(host_shell=self._host_shell())
         code.display = False
         yield code
         yield Footer()
@@ -320,6 +327,31 @@ class DebugPilotApp(App):
         except ConfigurationError as error:
             self.notify(str(error), severity="warning")
 
+    def _host_shell(self) -> str:
+        return effective_shell(self._shell_choice, self.engine.settings.host_shell)
+
+    def action_choose_shell(self) -> None:
+        """Ctrl+P → Shell: pick the shell the next T opens; running shells are not touched."""
+        from debugpilot.tui.shell_picker import ShellPicker
+
+        current = self._shell_choice or self.engine.settings.host_shell or "auto"
+        self.push_screen(
+            ShellPicker(current, login_shell(), installed_shells()), self._shell_chosen
+        )
+
+    def _shell_chosen(self, choice: str | None) -> None:
+        if choice is None:
+            return
+        try:
+            self._shell_store.save(choice)
+        except ConfigurationError as error:
+            self.notify(str(error), severity="warning")
+        self._shell_choice = choice
+        shell = self._host_shell()
+        self._host_terminal_pane.host_shell = shell
+        self.query_one(CodeWorkspace).set_host_shell(shell)
+        self.notify(f"T opens {shell} from now on. Shells already open keep running.")
+
     def get_system_commands(self, screen):
         """Ctrl+P's Keys opens the grouped shortcuts, not Textual's raw list of bindings."""
         for command in super().get_system_commands(screen):
@@ -330,6 +362,10 @@ class DebugPilotApp(App):
                 )
             else:
                 yield command
+        yield SystemCommand(
+            "Shell", "Choose the shell that T opens on the host (Auto, bash, zsh, ...)",
+            self.action_choose_shell,
+        )
 
     def action_show_shortcuts(self) -> None:
         """? lists the keys of the area on screen, grouped by task."""
@@ -401,6 +437,7 @@ class DebugPilotApp(App):
                     escape_hook=self._focus_terminal_selection,
                     exit_hook=self._host_shell_exited,
                     cwd_hook=self._host_shell_moved,
+                    host_shell=self._host_shell(),
                 )
                 host.display = False
                 self._host_terminal_pane = self._terminal_pane = host.terminal_pane
@@ -422,6 +459,8 @@ class DebugPilotApp(App):
             self.notify(self._compose_config_error, severity="warning")
         if self._theme_error:
             self.notify(self._theme_error, severity="warning")
+        if self._shell_error:
+            self.notify(self._shell_error, severity="warning")
         self.theme_changed_signal.subscribe(self, self._remember_theme)
         self.theme_changed_signal.subscribe(self, self._recolor)
         table = self.query_one("#launch-profiles", DataTable)
@@ -1940,7 +1979,7 @@ class DebugPilotApp(App):
         from debugpilot.tui.file_editor import FileEditorScreen
 
         if not self._editor_open():
-            self.push_screen(FileEditorScreen(files), on_close)
+            self.push_screen(FileEditorScreen(files, lambda: on_close(True)), on_close)
 
     def _editor_open(self) -> bool:
         from debugpilot.tui.file_editor import FileEditorScreen
@@ -2145,6 +2184,7 @@ class DebugPilotApp(App):
                 resolve_profile=self._project_from_profile,
                 profile_selected=self._profile_selected,
                 launch_store=self._launch_store,
+                launch_saved=self._update_launch_profiles,
             )
         )
 

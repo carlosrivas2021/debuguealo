@@ -8,11 +8,13 @@ from debugpilot.tui.terminal_view import TerminalPane
 
 
 class HostTerminal(Vertical):
-    def __init__(self, *, escape_hook=None, exit_hook=None, cwd_hook=None, **kwargs) -> None:
+    def __init__(
+        self, *, escape_hook=None, exit_hook=None, cwd_hook=None, host_shell="bash", **kwargs
+    ) -> None:
         super().__init__(**kwargs)
         self.terminal_pane = TerminalPane(
             id="terminal-pane", escape_hook=escape_hook, exit_hook=exit_hook,
-            cwd_hook=cwd_hook,
+            cwd_hook=cwd_hook, host_shell=host_shell,
         )
 
     def compose(self) -> ComposeResult:

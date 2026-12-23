@@ -47,11 +47,30 @@ there are), source in
 the center, the **Debug** panel (controls, stack, variables) on the right while a debug
 session is selected, and the bottom area below: the Code terminal for runs or **Debug output**
 for debug sessions. **O** hides or shows the bottom area; typing an "o" in a text field or a
-terminal still types it. The footer lists the shortcuts
+terminal still types it. Drag the gray line at the top of the bottom area up or down to make it taller or shorter. **A** shows the output of every profile together in the bottom
+area: each line starts with the time debugealo received it (`12:04:31.482`, local), then
+`[profile]` as a filled badge in a color of its own, so it is never mistaken for a color the
+program prints itself. The **Timestamp: On/Off** button, in the row at the top of the view, hides or shows that
+time, on lines already shown too, for programs that print their own. It never changes the
+program's own text or the single-profile views. Lines wrap to the width of the view, and wrap again
+when the window is resized. Drag over the text to select it (it is copied when you let go), or press the
+**Copy all** button, the last one in the row, to copy every line shown, with the time only while
+Timestamp is On. The **Filter lines** field after it shows only the lines that contain the text
+(ignoring case, matched against the line as shown, so `[Hello gamma]` or `gamma` picks one profile);
+Copy all copies just those lines, and an empty field shows every line again. **Ctrl+F** goes to
+the field, opening All output first if it is hidden. **H-scroll: Off/On** (off by default) stops wrapping: each line keeps its full
+width and the view scrolls sideways, so ASCII art such as a startup banner stays whole. **Follow: On/Off** (on by default) keeps the
+view at the newest line; turn it off to read or copy while output keeps arriving, and on again to
+jump back to the end. Runs and debug sessions are included, with a `── started ──` / `── Exited: 0 ──` line when a run begins or ends. **A**
+(or the **All output** button) again goes back to the selected profile's view; **F5**, **Shift+F5** and **T** also leave it.
+Only the last 2000 lines are kept. The text is the program's output as plain lines: cursor
+movements and screen clears are dropped, a progress bar rewritten with a carriage return
+shows its last state, a color does not carry over to the next line, and a line shows once
+its newline arrives (an unfinished one appears when the run ends). The footer lists the shortcuts
 available in the current area. Selecting a profile shows one bottom view: its live session,
 otherwise the run or debug view you used last for that profile.
 
-**T** opens a Bash shell in the bottom area, in the folder at the root of the file tree, and
+**T** opens a shell (your login shell, or the one chosen in **Ctrl+P → Shell**; see [terminal](terminal.md#host-shell)) in the bottom area, in the folder at the root of the file tree, and
 puts the cursor in it; its border names the folder it is in and follows each `cd`. **T** is also the key for Host Bash in
 Containers. Each project keeps its own shell: selecting another profile shows that
 profile's view, and coming back shows the shell still running. **Escape** returns focus to the

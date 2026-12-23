@@ -9,13 +9,14 @@ from debugpilot.tui.launch_file import format_launch_text
 
 
 class EditorApp(App):
-    def __init__(self, files):
+    def __init__(self, files, on_save=None):
         super().__init__()
         self.files = files
+        self.on_save = on_save
         self.results = []
 
     def on_mount(self):
-        self.push_screen(FileEditorScreen(self.files), self.results.append)
+        self.push_screen(FileEditorScreen(self.files, self.on_save), self.results.append)
 
 
 def _messages(app):
@@ -71,6 +72,28 @@ async def test_ctrl_s_saves_every_modified_file_and_clears_the_marker(tmp_path):
         assert credentials.read_text(encoding="utf-8") == "[default]\naws_access_key_id = X\n"
         assert "●" not in _title(app, 0) and "●" not in _title(app, 1)
         assert "Saved 2 files" in _messages(app)
+
+
+async def test_on_save_runs_after_each_save_without_closing(tmp_path):
+    files, _config, _ = _aws_files(tmp_path)
+    saves = []
+
+    app = EditorApp(files, lambda: saves.append(1))
+    async with app.run_test(size=(120, 30)) as pilot:
+        await pilot.pause()
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        assert saves == []  # nothing modified yet
+        _areas(app)[0].insert("# edited\n", (0, 0))
+        await pilot.pause()
+        await pilot.press("ctrl+s")
+        await pilot.pause(0.3)
+        assert saves == [1] and isinstance(app.screen, FileEditorScreen)
+        _areas(app)[0].insert("# again\n", (0, 0))
+        await pilot.pause()
+        await pilot.press("ctrl+s")
+        await pilot.pause(0.3)
+        assert saves == [1, 1] and app.results == []
 
 
 async def test_launch_json_is_validated_and_formatted_on_save(tmp_path):

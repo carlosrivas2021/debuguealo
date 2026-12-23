@@ -17,9 +17,15 @@ class PaneSplitter(Static):
     """
 
     class Moved(Message):
-        def __init__(self, rows: int):
+        def __init__(self, splitter: "PaneSplitter", rows: int):
             super().__init__()
+            self.splitter = splitter
             self.rows = rows
+
+        @property
+        def control(self) -> "PaneSplitter":
+            # Lets a handler pick one splitter with @on(PaneSplitter.Moved, "#id")
+            return self.splitter
 
     def __init__(self, **kwargs):
         super().__init__("", markup=False, **kwargs)
@@ -42,7 +48,7 @@ class PaneSplitter(Static):
         rows = event.screen_y - self._last_y
         if rows:
             self._last_y = event.screen_y
-            self.post_message(self.Moved(rows))
+            self.post_message(self.Moved(self, rows))
 
     def on_mouse_up(self, event: MouseUp) -> None:
         self._last_y = None
