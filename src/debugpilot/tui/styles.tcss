@@ -58,6 +58,9 @@ ProjectFinder { background: transparent; }
 #code-bottom { height: 1fr; min-height: 4; }
 #code-all-output-pane { height: 1fr; min-height: 4; border-top: solid $border-blurred; border-title-color: $text-secondary; }
 #code-all-output-header { height: 2; padding: 0 0 1 0; background: $surface; }
+#code-all-output-profiles { display: none; height: 1; padding: 0 1; background: $surface; }
+ProfileToggle { width: auto; margin: 0 2 0 0; }
+ProfileToggle:focus { background: $block-cursor-background; }
 #code-all-output-time, #code-all-output-copy, #code-all-output-scroll,
 #code-all-output-follow { min-width: 0; padding: 0 1; margin-left: 1; }
 #code-all-output-filter { width: 1fr; min-width: 12; margin-left: 1; }
