@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0](https://github.com/carlosrivas2021/debuguealo/compare/v1.3.0...v1.4.0) (2026-12-23)
+
+
+### Features
+
+* **code:** Ctrl+F searches the run or debug output ([#127](https://github.com/carlosrivas2021/debuguealo/issues/127)) ([2c06d6f](https://github.com/carlosrivas2021/debuguealo/commit/2c06d6f021b90eeff23327d0756bb467c154fc26))
+* Docker socket detection, host shell picker and an All output view for Code ([#123](https://github.com/carlosrivas2021/debuguealo/issues/123)) ([7cd6854](https://github.com/carlosrivas2021/debuguealo/commit/7cd68541c4464ac77f6d2a80cc82d8c13ed29598))
+* **editor:** releasing a mouse drag copies the selection ([#124](https://github.com/carlosrivas2021/debuguealo/issues/124)) ([afc17aa](https://github.com/carlosrivas2021/debuguealo/commit/afc17aad4c701f256cee7a12487b2213e4d7ccf0))
+* **logs:** All logs streams every running container, labeled and colored per project ([#128](https://github.com/carlosrivas2021/debuguealo/issues/128)) ([8f662b9](https://github.com/carlosrivas2021/debuguealo/commit/8f662b9c80256176f9a0e62520738f6e7fdc6ada))
+* **logs:** show or hide projects in All logs with one touch, keeping their streams ([#129](https://github.com/carlosrivas2021/debuguealo/issues/129)) ([4f5c260](https://github.com/carlosrivas2021/debuguealo/commit/4f5c26028dc28d7f91f0d3cd0f26c7438cf7dfed))
+* **tui:** host Bash and Code's bottom panel take more or fewer rows ([#125](https://github.com/carlosrivas2021/debuguealo/issues/125)) ([876f65b](https://github.com/carlosrivas2021/debuguealo/commit/876f65b9d313048c2efee450851f598fbf2fdac4))
+
 ## [1.3.0](https://github.com/carlosrivas2021/debuguealo/compare/v1.2.0...v1.3.0) (2026-12-08)
 
 
