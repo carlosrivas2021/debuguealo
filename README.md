@@ -78,7 +78,7 @@ Debugging Go also needs [Delve](https://github.com/carlosrivas2021/debuguealo/bl
 | `s` | Stop the selected container or project, after confirmation |
 | `Shift+A` | Edit the AWS config and credentials files side by side |
 | `Ctrl+L` | Open logs (`D` or `Esc` closes them, `Ctrl+R` reconnects) |
-| `Shift+L` | All logs: every running container together, labeled `[project/service]` in a color per project |
+| `Shift+L` | All logs: every running container together, labeled `[project/service]` in a color per project; click a project above the lines to show or hide it |
 | `C` / `T` | Open the container shell / host Bash (`T` again hides or shows it) |
 | `Shift+PgUp` / `Shift+PgDn` or the mouse wheel | Scroll back through a terminal's output (any key returns) |
 | `Space` | Collapse or expand a group |

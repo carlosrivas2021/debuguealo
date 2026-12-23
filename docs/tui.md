@@ -190,6 +190,11 @@ severity work as usual (the filter also matches the label, so `orders/` keeps on
 At most 32 containers stream at once; select a project for the rest. A list filter never
 hides the row, and `↓` or `Esc` returns to the list row you came from.
 
+A bar above the lines lists the running projects. Click one (or focus it and press `Enter`
+or `Space`) to hide a noisy project's lines without stopping its streams; the status counts
+hidden projects, and a second touch shows them again, including the lines that arrived
+meanwhile. Hidden projects stay hidden when you reopen All logs during the session.
+
 Logs open only on request: `Ctrl+L` follows the selected container, or the combined
 logs of the project's active containers. `D` or `Esc` closes the logs and returns to the
 details, and selecting another row closes them too. Selecting a saved profile links log
