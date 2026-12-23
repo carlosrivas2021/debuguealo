@@ -1,5 +1,7 @@
 """Full-width host Bash docked under the dashboard, apart from the Compose output card."""
 
+from collections.abc import Callable
+
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
@@ -15,13 +17,27 @@ MIN_ROWS_ABOVE = 6
 
 class HostTerminal(Vertical):
     def __init__(
-        self, *, escape_hook=None, exit_hook=None, cwd_hook=None, host_shell="bash", **kwargs
+        self,
+        *,
+        escape_hook=None,
+        exit_hook=None,
+        cwd_hook=None,
+        host_shell="bash",
+        initial_rows: int | None = None,
+        on_resized: Callable[[int], None] | None = None,
+        **kwargs,
     ) -> None:
         super().__init__(**kwargs)
+        self._initial_rows = initial_rows
+        self._on_resized = on_resized
         self.terminal_pane = TerminalPane(
             id="terminal-pane", escape_hook=escape_hook, exit_hook=exit_hook,
             cwd_hook=cwd_hook, host_shell=host_shell,
         )
+
+    def on_mount(self) -> None:
+        if self._initial_rows is not None:
+            self.terminal_pane.styles.height = max(MIN_SHELL_ROWS, self._initial_rows)
 
     def compose(self) -> ComposeResult:
         # Drag it up or down, or press Alt+Up / Alt+Down, to give the shell more rows.
@@ -48,7 +64,10 @@ class HostTerminal(Vertical):
         current = pane.size.height
         chrome = self.size.height - current
         limit = self.parent.size.height - MIN_ROWS_ABOVE - chrome
-        pane.styles.height = max(MIN_SHELL_ROWS, min(current + rows, limit))
+        new_height = max(MIN_SHELL_ROWS, min(current + rows, limit))
+        pane.styles.height = new_height
+        if self._on_resized is not None:
+            self._on_resized(new_height)
 
     def set_terminal_status(self, status: str) -> None:
         self.query_one("#terminal-context", Static).update(status)

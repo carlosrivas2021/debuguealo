@@ -21,6 +21,7 @@ from debugpilot.storage.git_branches import (
     switch_branch,
 )
 from debugpilot.storage.git_head import current_branch
+from debugpilot.storage.ui_layout import LayoutState, LayoutStore
 from debugpilot.terminal.session import TerminalUnavailable
 from debugpilot.tui.branch_picker import BranchPicker
 from debugpilot.tui.code_debug import CodeDebug
@@ -153,14 +154,24 @@ class CodeWorkspace(Vertical):
         Binding("alt+right", "focus_pane(1)", show=False, priority=True),
     ]
 
-    def __init__(self, host_shell="bash"):
+    def __init__(self, host_shell="bash", layout_store: LayoutStore | None = None):
         super().__init__(id="code-workspace")
         self.store = CodeProjectStore()
         self._host_shell = host_shell
+        self._layout_store = layout_store if layout_store is not None else LayoutStore()
+        try:
+            saved_layout = self._layout_store.load()
+        except ConfigurationError:
+            saved_layout = LayoutState()
+        self._saved_bottom_rows = saved_layout.code_bottom_rows
         self._profiles = {}
         self._shutting_down = False
         self._restarting = False
-        self._profile_rows = DEFAULT_PROFILE_ROWS
+        self._profile_rows = (
+            max(MIN_PROFILE_ROWS, saved_layout.code_profile_rows)
+            if saved_layout.code_profile_rows is not None
+            else DEFAULT_PROFILE_ROWS
+        )
         # The keys the footer last drew; redrawing rebuilds every footer key.
         self._drawn_bindings = None
         # Last view the user chose per profile ("run", "debug" or "shell").
@@ -372,6 +383,10 @@ class CodeWorkspace(Vertical):
         # Wide enough for the cursor highlight to span the sidebar.
         self._profile_column = self.query_one("#code-projects", DataTable).add_column(
             "Profile", width=26)
+        if self._profile_rows != DEFAULT_PROFILE_ROWS:
+            self.query_one("#code-projects", DataTable).styles.height = self._profile_rows
+        if self._saved_bottom_rows is not None:
+            self._bottom.styles.height = max(4, self._saved_bottom_rows)
         self.reload_profiles()
         self.set_interval(STATUS_REFRESH_SECONDS, self._refresh_status_icons)
 
@@ -1158,6 +1173,12 @@ class CodeWorkspace(Vertical):
     def _splitter_moved(self, event) -> None:
         self._set_profile_rows(self._profile_rows + event.rows)
 
+    def _save_layout(self, **changes: object) -> None:
+        try:
+            self._layout_store.update(**changes)
+        except ConfigurationError:
+            pass
+
     @on(PaneSplitter.Moved, "#code-bottom-splitter")
     def _bottom_splitter_moved(self, event) -> None:
         """Dragging the handle up makes the bottom area taller, down shorter."""
@@ -1165,8 +1186,9 @@ class CodeWorkspace(Vertical):
         height = self._bottom.size.height - event.rows
         # The editor row keeps its own minimum height, and the bottom area its CSS minimum
         most = self._bottom.size.height + editor.size.height - editor.styles.min_height.value
-        self._bottom.styles.height = max(
-            int(self._bottom.styles.min_height.value), min(height, int(most)))
+        new_height = max(int(self._bottom.styles.min_height.value), min(height, int(most)))
+        self._bottom.styles.height = new_height
+        self._save_layout(code_bottom_rows=new_height)
 
     def _set_profile_rows(self, rows: int) -> None:
         """Resize the profile list, leaving the file tree at least MIN_TREE_ROWS."""
@@ -1178,6 +1200,7 @@ class CodeWorkspace(Vertical):
             limit = table.size.height + tree.first().size.height - MIN_TREE_ROWS
         self._profile_rows = max(MIN_PROFILE_ROWS, min(rows, limit))
         table.styles.height = self._profile_rows
+        self._save_layout(code_profile_rows=self._profile_rows)
 
     def action_focus_console(self) -> None:
         self._debug.console.focus()
