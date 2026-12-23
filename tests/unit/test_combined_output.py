@@ -527,13 +527,16 @@ async def test_copy_all_is_the_last_button_of_the_header(monkeypatch, tmp_path):
         assert workspace._copy_button.region.right <= workspace._filter.region.x
 
 
-async def test_ctrl_f_goes_to_the_filter_and_opens_all_output_first(monkeypatch, tmp_path):
+async def test_ctrl_f_goes_to_the_filter_when_all_output_is_open(monkeypatch, tmp_path):
     app = two_profiles(monkeypatch, tmp_path)
     async with app.run_test(size=(160, 40)) as pilot:
         await pilot.click("#area-code")
         workspace = app.query_one(CodeWorkspace)
         app.query_one("#code-projects", DataTable).focus()
         assert not workspace._all_pane.display
+        await pilot.press("a")
+        await pilot.pause(0.3)
+        assert workspace._all_pane.display
         await pilot.press("ctrl+f")
         await pilot.pause(0.3)
         assert workspace._all_pane.display and app.focused is workspace._filter

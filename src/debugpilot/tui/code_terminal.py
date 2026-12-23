@@ -3,6 +3,7 @@
 import asyncio
 
 import pyte
+from textual.message import Message
 
 from debugpilot.core.exceptions import ConfigurationError
 from debugpilot.storage.code_projects import profile_environment
@@ -22,6 +23,9 @@ TYPING_TITLE = "Terminal · typing — Esc to leave"
 
 
 class CodeTerminal(TerminalPane):
+    class SearchRequested(Message):
+        """Ctrl+F while the terminal has the keys: search its output instead of sending it."""
+
     """Code run output. Focus is never taken automatically so profile navigation keeps
     its arrows; the border title tells whether the terminal is receiving keys."""
 
@@ -256,6 +260,14 @@ class CodeTerminal(TerminalPane):
 
     async def close_session(self):
         await self.close_all()
+
+    def on_key(self, event) -> None:
+        # Textual then runs TerminalPane.on_key, which sends keys to the program; Ctrl+F
+        # prevents that and searches instead.
+        if event.key == "ctrl+f":
+            event.prevent_default()
+            event.stop()
+            self.post_message(self.SearchRequested())
 
     def on_focus(self) -> None:
         self._update_title(focused=True)

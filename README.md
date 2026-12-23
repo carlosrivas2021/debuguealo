@@ -103,6 +103,7 @@ Debugging Go also needs [Delve](https://github.com/carlosrivas2021/debuguealo/bl
 | `P` | Go to the running program's input (**Esc** returns to the profiles) |
 | `:` | While paused, evaluate an expression in the selected frame (**↑**/**↓** history, **Esc** returns) |
 | `F` / `Shift+F` | Find a line by its text / a file by its name, and open it |
+| `Ctrl+F` | Search the run or debug output (`Enter`/`↑` older match, `↓` newer, `Esc` closes) |
 
 The full workflow is in the [keyboard guide](https://github.com/carlosrivas2021/debuguealo/blob/main/docs/tui.md).
 

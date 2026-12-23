@@ -58,7 +58,7 @@ when the window is resized. Drag over the text to select it (it is copied when y
 Timestamp is On. The **Filter lines** field after it shows only the lines that contain the text
 (ignoring case, matched against the line as shown, so `[Hello gamma]` or `gamma` picks one profile);
 Copy all copies just those lines, and an empty field shows every line again. **Ctrl+F** goes to
-the field, opening All output first if it is hidden. **H-scroll: Off/On** (off by default) stops wrapping: each line keeps its full
+the field while All output is open. **H-scroll: Off/On** (off by default) stops wrapping: each line keeps its full
 width and the view scrolls sideways, so ASCII art such as a startup banner stays whole. **Follow: On/Off** (on by default) keeps the
 view at the newest line; turn it off to read or copy while output keeps arriving, and on again to
 jump back to the end. Runs and debug sessions are included, with a `── started ──` / `── Exited: 0 ──` line when a run begins or ends. **A**
@@ -112,6 +112,13 @@ at its top:
 - **Shift+F** finds a file: it lists every file by its path. Typing narrows it: names that
   start with the text come first, then names that contain it, then paths that contain it, then
   paths that have its letters in order (`omod` finds `orders/models.py`).
+
+**Ctrl+F** searches the output instead: the run terminal (with its scrollback) or the debug
+output, whichever is shown. A bar opens above it; typing jumps to the most recent match,
+ignoring case, and marks it. **Enter** or **↑** goes to an older match, **↓** to a newer one,
+and the bar says which (`2 of 5`). **Esc** closes it and returns to the live output. It works
+from the list or from the terminal itself; the shell (**T**) keeps Ctrl+F for its own
+programs, such as `less` or `vim`.
 
 **↑**/**↓** move through the list while you type, **Enter** opens the file (at the line, for a
 text match) and puts the cursor in it, and **Escape** closes the list. The file tree opens the
