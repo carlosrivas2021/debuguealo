@@ -70,6 +70,8 @@ SECTIONS: dict[str, tuple[tuple[str, tuple[Shortcut, ...]], ...]] = {
         ("Terminals", (
             Shortcut("C", "Open the container shell", ("c",)),
             Shortcut("T", "Open host Bash, then hide or show it", ("t",)),
+            Shortcut("Alt+↑ / Alt+↓", "Give host Bash more or fewer rows (or drag its ⇕ bar)",
+                     ("alt+up", "alt+down")),
             Shortcut("Esc", "Leave a terminal, back to the list", ("escape",)),
             # Handled by the terminal itself, which gets every key while it has the focus.
             Shortcut("Shift+PgUp / PgDn", "Scroll back / forward (or the mouse wheel)"),
