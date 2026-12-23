@@ -59,6 +59,8 @@ SECTIONS: dict[str, tuple[tuple[str, tuple[Shortcut, ...]], ...]] = {
             Shortcut("D or Esc", "Close the logs", ("d", "escape")),
             Shortcut("Ctrl+R", "Reconnect the logs", ("ctrl+r",)),
             Shortcut("Ctrl+F", "Search; N / Shift+N next / previous match", ("ctrl+f", "n", "N")),
+            Shortcut("Shift+L", "All logs: every running container, colored per project",
+                     ("L",)),
             Shortcut("Ctrl+Space", "Pause or resume the logs", ("ctrl+space",)),
             Shortcut("Ctrl+E", "Turn auto-scroll on or off", ("ctrl+e",)),
             Shortcut("W", "Wrap long lines", ("w",)),

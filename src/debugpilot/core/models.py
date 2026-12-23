@@ -98,6 +98,8 @@ class LogEntry(BaseModel):
     text: str = Field(max_length=16_384)
     severity: Literal["debug", "info", "warning", "error", "critical", "unknown"] = "unknown"
     truncated: bool = False
+    # Where a merged view's line came from, such as "orders/api"; drawn as a colored label.
+    source: str | None = Field(default=None, max_length=256)
 
 
 def _count(value) -> int | None:
