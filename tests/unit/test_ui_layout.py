@@ -49,7 +49,10 @@ def test_layout_store_defaults_roundtrip_and_rejects_corrupt_files(tmp_path):
 
 @pytest.mark.asyncio
 async def test_host_terminal_height_persists_across_sessions(tmp_path, monkeypatch):
-    app, *_ = central_app(tmp_path, monkeypatch)
+    first, second = tmp_path / "s1", tmp_path / "s2"
+    first.mkdir()
+    second.mkdir()
+    app, *_ = central_app(first, monkeypatch)
     async with app.run_test(size=(120, 40)) as pilot:
         table = app.query_one("#launch-profiles", DataTable)
         await until(pilot, lambda: table.row_count > 0)
@@ -65,7 +68,7 @@ async def test_host_terminal_height_persists_across_sessions(tmp_path, monkeypat
 
     assert LayoutStore().load().host_terminal_rows == chosen
 
-    app2, *_ = central_app(tmp_path, monkeypatch)
+    app2, *_ = central_app(second, monkeypatch)
     async with app2.run_test(size=(120, 40)) as pilot:
         table = app2.query_one("#launch-profiles", DataTable)
         await until(pilot, lambda: table.row_count > 0)
@@ -78,7 +81,10 @@ async def test_host_terminal_height_persists_across_sessions(tmp_path, monkeypat
 
 @pytest.mark.asyncio
 async def test_code_panel_heights_persist_across_sessions(monkeypatch, tmp_path):
-    app, _, _ = debug_app(monkeypatch, tmp_path)
+    first, second = tmp_path / "s1", tmp_path / "s2"
+    first.mkdir()
+    second.mkdir()
+    app, _, _ = debug_app(monkeypatch, first)
     async with app.run_test(size=(140, 45)) as pilot:
         await open_code(pilot, app)
         await pilot.press("alt+down", "alt+down")
@@ -94,7 +100,7 @@ async def test_code_panel_heights_persist_across_sessions(monkeypatch, tmp_path)
     assert saved.code_profile_rows == profile_rows
     assert saved.code_bottom_rows == bottom_rows
 
-    app2, _, _ = debug_app(monkeypatch, tmp_path)
+    app2, _, _ = debug_app(monkeypatch, second)
     async with app2.run_test(size=(140, 45)) as pilot:
         await open_code(pilot, app2)
         await pilot.pause()
@@ -104,11 +110,15 @@ async def test_code_panel_heights_persist_across_sessions(monkeypatch, tmp_path)
 
 @pytest.mark.asyncio
 async def test_hidden_log_projects_persist_across_sessions(tmp_path, monkeypatch):
-    app, *_ = central_app(tmp_path, monkeypatch)
+    first, second = tmp_path / "s1", tmp_path / "s2"
+    first.mkdir()
+    second.mkdir()
+    app, *_ = central_app(first, monkeypatch)
     async with app.run_test(size=(120, 40)) as pilot:
+        app.query_one("#logs-panel").display = True
         viewer = app.query_one(LogViewer)
         viewer.show_projects(("orders", "billing"))
-        await pilot.pause()
+        await until(pilot, lambda: len(list(viewer.query(ProjectToggle))) == 2)
         toggles = list(viewer.query(ProjectToggle))
         await pilot.click(toggles[0])
         await pilot.pause()
@@ -116,7 +126,7 @@ async def test_hidden_log_projects_persist_across_sessions(tmp_path, monkeypatch
 
     assert LayoutStore().load().hidden_log_projects == ("orders",)
 
-    app2, *_ = central_app(tmp_path, monkeypatch)
+    app2, *_ = central_app(second, monkeypatch)
     async with app2.run_test(size=(120, 40)) as pilot:
         viewer2 = app2.query_one(LogViewer)
         assert "orders" in viewer2.hidden_projects
