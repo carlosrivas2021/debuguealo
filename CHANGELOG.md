@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/carlosrivas2021/debuguealo/compare/v1.4.0...v1.5.0) (2026-12-25)
+
+
+### Features
+
+* **tui:** unify controls across All logs and All output ([#132](https://github.com/carlosrivas2021/debuguealo/issues/132)) ([40f26ca](https://github.com/carlosrivas2021/debuguealo/commit/40f26ca57255be201f2c1a0cdd717884c78d7588))
+
 ## [1.4.0](https://github.com/carlosrivas2021/debuguealo/compare/v1.3.0...v1.4.0) (2026-12-23)
 
 
