@@ -546,3 +546,53 @@ async def test_ctrl_f_goes_to_the_filter_when_all_output_is_open(monkeypatch, tm
         await pilot.pause(0.2)
         assert workspace._filter.value == "ab" and app.focused is workspace._filter
         assert workspace._all_pane.display
+
+
+def test_hiding_a_profile_filters_the_view_while_retaining_incoming_lines():
+    seen = []
+    output = CombinedOutput(seen.append, clock=lambda: datetime(2026, 1, 1, 9, 8, 7, 654000))
+    output.write("Orders", "o1\n")
+    output.write("Catalog", "c1\n")
+    assert output.profiles == ("Orders", "Catalog")
+    output.hidden_profiles.add("Orders")
+    assert [line.plain for line in output.lines] == ["09:08:07.654 [Catalog] c1"]
+    # Lines arriving while hidden are retained, not dropped.
+    seen.clear()
+    output.write("Orders", "o2\n")
+    assert seen == []
+    output.hidden_profiles.discard("Orders")
+    assert [line.plain for line in output.lines] == [
+        "09:08:07.654 [Orders] o1",
+        "09:08:07.654 [Catalog] c1",
+        "09:08:07.654 [Orders] o2",
+    ]
+
+
+async def test_clicking_a_profile_toggle_hides_and_restores_its_lines(monkeypatch, tmp_path):
+    from debugpilot.tui.code_workspace import ProfileToggle
+
+    app = two_profiles(monkeypatch, tmp_path)
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.click("#area-code")
+        workspace = app.query_one(CodeWorkspace)
+        workspace.action_toggle_all_output()
+        workspace.combined.write("Alpha", "a1\n")
+        workspace.combined.write("Beta", "b1\n")
+        await pilot.pause(0.3)
+        bar = workspace.query_one("#code-all-output-profiles")
+        assert bar.display
+        toggles = list(bar.query(ProfileToggle))
+        assert [toggle.profile for toggle in toggles] == ["Alpha", "Beta"]
+        assert len(workspace._all_output.lines) == 2
+
+        await pilot.click(toggles[0])
+        await pilot.pause(0.3)
+        assert "Alpha" in workspace.combined.hidden_profiles
+        assert len(workspace._all_output.lines) == 1
+        assert "1 hidden" in str(workspace._all_pane.border_title)
+
+        await pilot.click(toggles[0])
+        await pilot.pause(0.3)
+        assert "Alpha" not in workspace.combined.hidden_profiles
+        assert len(workspace._all_output.lines) == 2
+        assert "hidden" not in str(workspace._all_pane.border_title)

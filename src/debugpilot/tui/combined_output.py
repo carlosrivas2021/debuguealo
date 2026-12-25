@@ -43,6 +43,7 @@ class CombinedOutput:
         on_line: Callable[[Text], None] | None = None,
         max_lines: int = MAX_LINES,
         clock: Callable[[], datetime] = datetime.now,
+        on_profiles: Callable[[tuple[str, ...]], None] | None = None,
     ):
         # The clock is a parameter so tests can pin the time
         self._clock = clock
@@ -52,14 +53,30 @@ class CombinedOutput:
         # Only lines containing this text (ignoring case) are shown, as they are shown; empty
         # shows every line. The lines themselves are all kept.
         self.query = ""
-        self._entries: deque[tuple[str, Text]] = deque(maxlen=max_lines)
+        # Profiles hidden from the view; their lines are still retained so showing restores them.
+        self.hidden_profiles: set[str] = set()
+        self._entries: deque[tuple[str, str, Text]] = deque(maxlen=max_lines)
         self._on_line = on_line
+        self._on_profiles = on_profiles
         self._pending: dict[str, str] = {}
         self._colors: dict[str, str] = {}
+        self._profiles: list[str] = []
+
+    @property
+    def profiles(self) -> tuple[str, ...]:
+        """Profiles that have produced output, in arrival order."""
+        return tuple(self._profiles)
+
+    def profile_color(self, profile: str) -> str:
+        return self._colors.get(profile, PALETTE[0])
 
     @property
     def lines(self) -> list[Text]:
-        shown = (self._render(entry) for entry in self._entries)
+        shown = (
+            self._render(stamp, rest)
+            for profile, stamp, rest in self._entries
+            if profile not in self.hidden_profiles
+        )
         return [line for line in shown if self._matches(line)]
 
     def _matches(self, line: Text) -> bool:
@@ -69,8 +86,7 @@ class CombinedOutput:
         """Every line shown, without colors."""
         return "\n".join(line.plain for line in self.lines)
 
-    def _render(self, entry: tuple[str, Text]) -> Text:
-        stamp, rest = entry
+    def _render(self, stamp: str, rest: Text) -> Text:
         if not self.timestamps:
             return rest
         line = Text()
@@ -109,14 +125,19 @@ class CombinedOutput:
         self._add(profile, Text.from_ansi(visible))
 
     def _add(self, profile: str, body: Text) -> None:
+        is_new = profile not in self._colors
         color = self._colors.setdefault(profile, PALETTE[len(self._colors) % len(PALETTE)])
+        if is_new:
+            self._profiles.append(profile)
+            if self._on_profiles is not None:
+                self._on_profiles(tuple(self._profiles))
         rest = Text()
         rest.append(f"[{profile}]", style=f"bold black on {color}")
         rest.append(" ")
         rest.append_text(body)
-        entry = (self._clock().strftime("%H:%M:%S.%f")[:-3], rest)
-        self._entries.append(entry)
-        if self._on_line is not None:
-            line = self._render(entry)
+        stamp = self._clock().strftime("%H:%M:%S.%f")[:-3]
+        self._entries.append((profile, stamp, rest))
+        if self._on_line is not None and profile not in self.hidden_profiles:
+            line = self._render(stamp, rest)
             if self._matches(line):
                 self._on_line(line)

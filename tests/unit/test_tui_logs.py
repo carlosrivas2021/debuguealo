@@ -262,3 +262,39 @@ async def test_typing_capital_n_in_the_search_field_types_it():
         field.focus()
         await pilot.press("N")
         assert field.value == "N" and table.cursor_row == 0
+
+
+async def test_timestamp_toggle_and_copy_all_in_log_viewer(monkeypatch):
+    app = WideLogApp()
+    copied = []
+    monkeypatch.setattr(app, "copy_to_clipboard", copied.append)
+    async with app.run_test(size=(120, 30)) as pilot:
+        viewer, table = await _filled(pilot, app, ["alpha", "beta", "gamma"])
+        assert len(table.columns) == 4
+        viewer.query_one("#filter-logs", Input).value = "a"
+        await pilot.pause()
+        await pilot.click("#copy-all-logs")
+        await pilot.pause()
+        assert len(copied) == 1
+        assert copied[-1].splitlines() == [
+            "10:00:00 [stdout] alpha",
+            "10:00:00 [stdout] beta",
+            "10:00:00 [stdout] gamma",
+        ]
+        # Turning timestamps off drops the Time column and omits timestamps from Copy all.
+        await pilot.click("#time-logs")
+        await pilot.pause()
+        assert len(table.columns) == 3
+        assert str(viewer.query_one("#time-logs").label) == "Time: off"
+        await pilot.click("#copy-all-logs")
+        await pilot.pause()
+        assert copied[-1].splitlines() == [
+            "[stdout] alpha",
+            "[stdout] beta",
+            "[stdout] gamma",
+        ]
+        # Toggling back restores the Time column.
+        await pilot.click("#time-logs")
+        await pilot.pause()
+        assert len(table.columns) == 4
+        assert str(viewer.query_one("#time-logs").label) == "Time: on"

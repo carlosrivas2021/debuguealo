@@ -32,10 +32,11 @@ def source_style(source: str) -> Style:
     return Style(color=SOURCE_COLORS[zlib.crc32(project.encode()) % len(SOURCE_COLORS)], bold=True)
 
 
-def entry_line(entry: LogEntry) -> str:
-    """One log entry as copied text: time, stream, source label and the original message."""
+def entry_line(entry: LogEntry, *, include_timestamp: bool = True) -> str:
+    """One log entry as copied text: optional time, stream, source label and message."""
     label = f"[{entry.source}] " if entry.source else ""
-    return f"{entry.timestamp or '-'} [{entry.stream}] {label}{entry.text}"
+    prefix = f"{entry.timestamp or '-'} " if include_timestamp else ""
+    return f"{prefix}[{entry.stream}] {label}{entry.text}"
 
 
 class LogTable(DataTable):
@@ -157,7 +158,7 @@ class LogViewer(Vertical):
     LogViewer .log-controls { height: 3; }
     LogViewer Input { width: 1fr; }
     LogViewer Select { width: 18; }
-    LogViewer Button { width: 1fr; min-width: 8; }
+    LogViewer Button { width: 1fr; min-width: 6; }
     LogViewer DataTable { height: 1fr; }
     LogViewer .log-status { height: 1; color: $text-muted; }
     LogViewer #log-projects { display: none; height: 1; }
@@ -182,6 +183,7 @@ class LogViewer(Vertical):
         self.paused = False
         self.auto_scroll = True
         self.wrap = False
+        self.show_timestamps = True
         self._dirty = False
         # Projects hidden in merged views; kept for the session, so reopening keeps them off.
         self.hidden_projects: set[str] = set()
@@ -209,15 +211,25 @@ class LogViewer(Vertical):
             yield Button("Pause", id="pause-logs")
             yield Button("Auto: on", id="follow-logs")
             yield Button("Wrap: off", id="wrap-logs")
+            yield Button("Time: on", id="time-logs")
             yield Button("Clear", id="clear-logs")
             yield Button("Copy", id="copy-log")
+            yield Button("Copy all", id="copy-all-logs")
         yield Static("No logs yet", classes="log-status", markup=False)
 
     def on_mount(self) -> None:
-        self._column_keys = self.query_one(DataTable).add_columns(
-            "Time", "Stream", "Level", "Message"
-        )
+        self._setup_columns()
         self.set_interval(0.2, self.flush)
+
+    def _setup_columns(self) -> None:
+        table = self.query_one(DataTable)
+        table.clear(columns=True)
+        headers = (
+            ("Time", "Stream", "Level", "Message")
+            if self.show_timestamps
+            else ("Stream", "Level", "Message")
+        )
+        self._column_keys = table.add_columns(*headers)
 
     def _fit_message_column(self, table: DataTable) -> None:
         """With wrap on, the message column takes the remaining width and rows grow."""
@@ -226,11 +238,21 @@ class LogViewer(Vertical):
             message.auto_width = True
             return
         padding = 2 * table.cell_padding
-        others = [
-            max(len("Time"), *(len(entry.timestamp or "-") for entry in self.visible_entries)),
-            max(len("Stream"), *(len(entry.stream) for entry in self.visible_entries)),
-            max(len("Level"), *(len(entry.severity) for entry in self.visible_entries)),
-        ] if self.visible_entries else [len("Time"), len("Stream"), len("Level")]
+        others: list[int] = []
+        if self.show_timestamps:
+            others.append(
+                max(len("Time"), *(len(entry.timestamp or "-") for entry in self.visible_entries))
+                if self.visible_entries
+                else len("Time")
+            )
+        others.extend(
+            [
+                max(len("Stream"), *(len(entry.stream) for entry in self.visible_entries)),
+                max(len("Level"), *(len(entry.severity) for entry in self.visible_entries)),
+            ]
+            if self.visible_entries
+            else [len("Stream"), len("Level")]
+        )
         room = table.scrollable_content_region.width - sum(width + padding for width in others)
         message.auto_width = False
         message.width = max(10, room - padding)
@@ -289,10 +311,12 @@ class LogViewer(Vertical):
                 text.highlight_regex(re.compile(re.escape(query), re.IGNORECASE), "bold reverse")
             if entry.truncated:
                 text.append(" [truncated]", style="dim")
-            table.add_row(
-                Text(entry.timestamp or "-"), entry.stream, entry.severity, text,
-                height=None if self.wrap else 1,
+            row_cells = (
+                (Text(entry.timestamp or "-"), entry.stream, entry.severity, text)
+                if self.show_timestamps
+                else (entry.stream, entry.severity, text)
             )
+            table.add_row(*row_cells, height=None if self.wrap else 1)
         if table.row_count:
             table.move_cursor(
                 row=table.row_count - 1 if self.auto_scroll else row, scroll=self.auto_scroll
@@ -402,6 +426,16 @@ class LogViewer(Vertical):
         self._dirty = True
         self.flush()
 
+    @on(Button.Pressed, "#time-logs")
+    def action_toggle_timestamps(self) -> None:
+        self.show_timestamps = not self.show_timestamps
+        self.query_one(
+            "#time-logs", Button
+        ).label = f"Time: {'on' if self.show_timestamps else 'off'}"
+        self._setup_columns()
+        self._dirty = True
+        self.flush()
+
     def on_resize(self) -> None:
         if self.wrap:
             self._dirty = True
@@ -412,7 +446,10 @@ class LogViewer(Vertical):
         entries = self.visible_entries[event.first:event.last + 1]
         if not entries:
             return
-        self.app.copy_to_clipboard("\n".join(entry_line(entry) for entry in entries))
+        text = "\n".join(
+            entry_line(entry, include_timestamp=self.show_timestamps) for entry in entries
+        )
+        self.app.copy_to_clipboard(text)
         noun = "line" if len(entries) == 1 else "lines"
         self.notify(f"Copied {len(entries)} {noun}", timeout=2)
 
@@ -430,5 +467,18 @@ class LogViewer(Vertical):
         row = self.query_one(DataTable).cursor_row
         if self.visible_entries:
             entry = self.visible_entries[row]
-            self.app.copy_to_clipboard(entry_line(entry))
+            self.app.copy_to_clipboard(entry_line(entry, include_timestamp=self.show_timestamps))
             self.notify("Entry copied via terminal clipboard; terminal support is required.")
+
+    @on(Button.Pressed, "#copy-all-logs")
+    def action_copy_all_logs(self) -> None:
+        if not self.visible_entries:
+            self.notify("No logs to copy.", timeout=2)
+            return
+        text = "\n".join(
+            entry_line(entry, include_timestamp=self.show_timestamps)
+            for entry in self.visible_entries
+        )
+        self.app.copy_to_clipboard(text)
+        noun = "line" if len(self.visible_entries) == 1 else "lines"
+        self.notify(f"Copied {len(self.visible_entries)} {noun}", timeout=2)

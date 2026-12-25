@@ -49,6 +49,42 @@ MIN_PROFILE_ROWS = 2
 MIN_TREE_ROWS = 4
 
 
+class ProfileToggle(Static, can_focus=True):
+    """A profile in All output: a click, Enter or Space shows or hides its lines."""
+
+    BINDINGS = [
+        Binding("enter,space", "toggle", "Show/hide profile", show=False),
+    ]
+
+    class Toggled(Message):
+        def __init__(self, toggle: "ProfileToggle"):
+            super().__init__()
+            self.toggle = toggle
+
+        @property
+        def control(self) -> "ProfileToggle":
+            return self.toggle
+
+    def __init__(self, profile: str, *, color: str, shown: bool):
+        super().__init__()
+        self.profile = profile
+        self._color = color
+        self.shown = shown
+
+    def render(self) -> Text:
+        if self.shown:
+            return Text(f"● {self.profile}", style=f"bold {self._color}")
+        return Text(f"○ {self.profile}", style="dim strike")
+
+    def action_toggle(self) -> None:
+        self.shown = not self.shown
+        self.refresh()
+        self.post_message(self.Toggled(self))
+
+    def on_click(self) -> None:
+        self.action_toggle()
+
+
 class BranchLabel(Static):
     """The selected profile's branch; clicking it opens the list of local branches."""
 
@@ -160,16 +196,21 @@ class CodeWorkspace(Vertical):
         self._all_output = SelectableRichLog(
             lambda: self.combined.lines, id="code-all-output", max_lines=MAX_LINES,
             markup=False, wrap=True)
+        self._all_profiles = Horizontal(id="code-all-output-profiles")
+        self._rendered_all_profiles: tuple[str, ...] = ()
         # Header row (the timestamp and copy buttons) above the log; the pane is what shows
         # and hides
         self._all_pane = Vertical(
             Horizontal(self._time_button, self._scroll_button, self._follow_button,
                        self._copy_button, self._filter, id="code-all-output-header"),
+            self._all_profiles,
             self._all_output, id="code-all-output-pane",
         )
         self._all_pane.border_title = "All output · A to go back"
         self._all_pane.display = False
-        self.combined = CombinedOutput(self._all_output_line)
+        self.combined = CombinedOutput(
+            self._all_output_line, on_profiles=self._sync_all_output_profiles
+        )
         self._pane = CodeTerminal(
             self._run_context_state, combined=self.combined, id="code-terminal",
             escape_hook=lambda: self.query_one("#code-projects", DataTable).focus(),
@@ -239,8 +280,42 @@ class CodeWorkspace(Vertical):
         self._all_pane.display = show
         if show:
             self._show_bottom()
+            self._sync_all_output_profiles(self.combined.profiles)
             self._redraw_all_output()
         self._apply_view(self._highlighted_profile())
+
+    def _sync_all_output_profiles(self, profiles: tuple[str, ...]) -> None:
+        if not self._all_profiles.is_mounted:
+            return
+        self._all_profiles.display = bool(profiles)
+        if profiles == self._rendered_all_profiles:
+            return
+        self._rendered_all_profiles = profiles
+        self._all_profiles.remove_children()
+        self._all_profiles.mount_all(
+            ProfileToggle(
+                profile,
+                color=self.combined.profile_color(profile),
+                shown=profile not in self.combined.hidden_profiles,
+            )
+            for profile in profiles
+        )
+        self._update_all_output_title()
+
+    def _update_all_output_title(self) -> None:
+        hidden = len(self.combined.hidden_profiles.intersection(self.combined.profiles))
+        suffix = f" · {hidden} hidden" if hidden else ""
+        self._all_pane.border_title = f"All output{suffix} · A to go back"
+
+    @on(ProfileToggle.Toggled)
+    def _all_output_profile_toggled(self, event: ProfileToggle.Toggled) -> None:
+        if event.toggle.shown:
+            self.combined.hidden_profiles.discard(event.toggle.profile)
+        else:
+            self.combined.hidden_profiles.add(event.toggle.profile)
+        self._update_all_output_title()
+        if self._all_pane.display:
+            self._redraw_all_output()
 
     def _redraw_all_output(self) -> None:
         self._all_output.redraw()
