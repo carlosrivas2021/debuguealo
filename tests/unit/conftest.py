@@ -37,6 +37,10 @@ def isolate_compose_project_configuration(tmp_path, monkeypatch, request):
         "debugpilot.storage.host_shell.config_path",
         lambda: tmp_path / ".debugpilot" / "config.toml",
     )
+    monkeypatch.setattr(
+        "debugpilot.storage.ui_layout.config_path",
+        lambda: tmp_path / ".debugpilot" / "config.toml",
+    )
 
     # Both central defaults remain isolated under this test's temporary root.
 
