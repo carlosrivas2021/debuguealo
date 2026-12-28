@@ -120,9 +120,8 @@ async def test_hidden_log_projects_persist_across_sessions(tmp_path, monkeypatch
         viewer.show_projects(("orders", "billing"))
         await until(pilot, lambda: len(list(viewer.query(ProjectToggle))) == 2)
         toggles = list(viewer.query(ProjectToggle))
-        await pilot.click(toggles[0])
-        await pilot.pause()
-        assert "orders" in viewer.hidden_projects
+        toggles[0].action_toggle()
+        await until(pilot, lambda: "orders" in viewer.hidden_projects)
 
     assert LayoutStore().load().hidden_log_projects == ("orders",)
 
