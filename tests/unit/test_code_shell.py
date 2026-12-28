@@ -169,3 +169,30 @@ async def test_quitting_while_a_shell_is_opening_never_leaves_it_running(monkeyp
     assert "closed" in events
     assert events[-1] in {"closed", "open cancelled"}
     assert "opened" not in events or events.index("opened") < len(events) - 1
+
+
+async def test_open_shells_indicator_and_shift_t_close_shells(monkeypatch, tmp_path):
+    app, (_orders, _catalog), made = shell_app(monkeypatch, tmp_path)
+    async with app.run_test(size=(140, 45)) as pilot:
+        await pilot.click("#area-code")
+        indicator = app.query_one("#code-shells-close")
+        assert not indicator.display
+
+        await choose(pilot, app, 0)
+        await pilot.press("t")
+        await until(pilot, lambda: len(made) == 1 and indicator.display)
+        assert str(indicator.label) == "Shells: 1"
+
+        await choose(pilot, app, 1)
+        await pilot.press("t")
+        await until(pilot, lambda: len(made) == 2 and str(indicator.label) == "Shells: 2")
+
+        # Shift+T from the profile list closes the selected project's shell (Catalog).
+        app.query_one("#code-projects", DataTable).focus()
+        await pilot.press("shift+t")
+        await until(pilot, lambda: made[1].closed and str(indicator.label) == "Shells: 1")
+        assert not made[0].closed and shown_shell(app) is None
+
+        # Clicking the indicator while on Catalog closes the remaining open shell (Orders).
+        await pilot.click("#code-shells-close")
+        await until(pilot, lambda: made[0].closed and not indicator.display)
