@@ -24,6 +24,7 @@ from debugpilot.docker.diagnostics import default_endpoint
 from debugpilot.storage.compose_projects import ComposeProjectStore
 from debugpilot.storage.host_shell import ShellStore, effective_shell, installed_shells, login_shell
 from debugpilot.storage.launch_profiles import LaunchProfile, LaunchProfileStore, profile_services
+from debugpilot.storage.ui_layout import LayoutState, LayoutStore
 from debugpilot.storage.ui_theme import ThemeStore
 from debugpilot.tui.all_logs_row import AllLogsRow
 from debugpilot.tui.code_workspace import CodeWorkspace
@@ -186,6 +187,11 @@ class DebugPilotApp(App):
             self._shell_choice = self._shell_store.load()
         except ConfigurationError as error:
             self._shell_choice, self._shell_error = None, str(error)
+        self._layout_store = LayoutStore()
+        try:
+            self._layout = self._layout_store.load()
+        except ConfigurationError:
+            self._layout = LayoutState()
         self.refresh_interval = max(0.05, refresh_interval)
         self._inventory_failures = 0
         self.selected_container: ContainerInfo | None = None
@@ -291,7 +297,7 @@ class DebugPilotApp(App):
             yield Button("Open code launch.json", id="open-code-launch")
         with Vertical(id="container-area"):
             yield from self._compose_containers()
-        code = CodeWorkspace(host_shell=self._host_shell())
+        code = CodeWorkspace(host_shell=self._host_shell(), layout_store=self._layout_store)
         code.display = False
         yield code
         yield Footer()
@@ -428,7 +434,10 @@ class DebugPilotApp(App):
                 yield ProjectOverview(id="project-overview")
                 with Vertical(id="logs-panel"):
                     yield Static("Select a container", id="log-state", markup=False)
-                    yield LogViewer()
+                    yield LogViewer(
+                        initial_hidden_projects=self._layout.hidden_log_projects,
+                        on_hidden_projects_changed=self._save_hidden_log_projects,
+                    )
                 # The Compose transcript is a card under the details; the project
                 # list keeps the full height.
                 # Starts collapsed; its own button expands it (no shortcut on purpose).
@@ -440,6 +449,8 @@ class DebugPilotApp(App):
                     exit_hook=self._host_shell_exited,
                     cwd_hook=self._host_shell_moved,
                     host_shell=self._host_shell(),
+                    initial_rows=self._layout.host_terminal_rows,
+                    on_resized=self._save_host_terminal_rows,
                 )
                 host.display = False
                 self._host_terminal_pane = self._terminal_pane = host.terminal_pane
@@ -1669,6 +1680,18 @@ class DebugPilotApp(App):
     def action_resize_host_terminal(self, rows: int) -> None:
         """Alt+Up / Alt+Down move the host shell's top edge up or down one row."""
         self.query_one(HostTerminal).resize(rows)
+
+    def _save_host_terminal_rows(self, rows: int) -> None:
+        try:
+            self._layout = self._layout_store.update(host_terminal_rows=rows)
+        except ConfigurationError:
+            pass
+
+    def _save_hidden_log_projects(self, projects: tuple[str, ...]) -> None:
+        try:
+            self._layout = self._layout_store.update(hidden_log_projects=projects)
+        except ConfigurationError:
+            pass
 
     def _left_table_focused(self) -> bool:
         return (
