@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.5.0](https://github.com/carlosrivas2021/debuguealo/compare/v1.4.0...v1.5.0) (2026-12-28)
+
+
+### Features
+
+* **code:** show open shells count and close shells with Shift+T ([#134](https://github.com/carlosrivas2021/debuguealo/issues/134)) ([7e38911](https://github.com/carlosrivas2021/debuguealo/commit/7e38911f05ae65f0b854c6db16efcb2644d47f13))
+* **tui:** persist panel heights and hidden All-logs projects across sessions ([#133](https://github.com/carlosrivas2021/debuguealo/issues/133)) ([2a1f174](https://github.com/carlosrivas2021/debuguealo/commit/2a1f174ae720a3561d8bc736f66c6e0a9492605d))
+* **tui:** unify controls across All logs and All output ([#132](https://github.com/carlosrivas2021/debuguealo/issues/132)) ([40f26ca](https://github.com/carlosrivas2021/debuguealo/commit/40f26ca57255be201f2c1a0cdd717884c78d7588))
+
 ## [1.4.0](https://github.com/carlosrivas2021/debuguealo/compare/v1.3.0...v1.4.0) (2026-12-23)
 
 
